@@ -1,0 +1,35 @@
+# Perfil experimental do host Android gerado para a atualização v65536 (1.1.0).
+# O porter gera seu próprio perfil ao processar o dump do jogador.
+
+# ---- Identity ----
+title_id	010025D01221A000
+program_id	010025D01221A000
+
+# ---- App ----
+name	Alex Kidd in Miracle World DX
+ipa	AlexKiddInMiracleWorldDx.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.1.0	main=4a14c2625f66db488f452158a51b3e2c	subsdk0=84e50460493a12f26100e5150fbff271	sdk=d9add76fc264863d85fbbd1d70076c76
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/sharedassets1.assets.resS
+zip_store	.dat:.mp4:.resource:.ress:.metallib
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main sets a heap: a 5 GB block with a large alias region; the heap check sizes the heap region from the heap the game asks for
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Alex Kidd in Miracle World DX shaders (provisional profile)

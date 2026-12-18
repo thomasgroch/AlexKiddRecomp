@@ -1,11 +1,26 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  patch:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install jsonschema
+      - name: Validar manifesto do RecompLauncher
+        run: |
+          curl -fsSL https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/recomplauncher.schema.json"
+          python -m jsonschema -i recomplauncher.json "$RUNNER_TEMP/recomplauncher.schema.json"
+
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +30,63 @@ jobs:
           ref: ba7499a1256cfc1bce1ddfbb0c00efd5f1893407
           path: nx2android
           persist-credentials: false
-      - name: Validar patch Hide/Show
+      - name: Aplicar patch Hide/Show
         working-directory: nx2android
-        run: git apply --check ../patches/hide.patch
+        run: git apply ../patches/hide.patch
+      - name: Instalar Android NDK
+        run: sdkmanager 'ndk;27.2.12479018' 'build-tools;35.0.0'
+      - name: Compilar Android arm64
+        working-directory: nx2android
+        env:
+          DM_GAMES_DIR: ${{ github.workspace }}/profiles
+          DM_GAMES_FIRST: '1'
+        run: |
+          python nxnative/dm/android/build.py --game 010025D01221A000 \
+            --ndk "$ANDROID_HOME/ndk/27.2.12479018" --out "$RUNNER_TEMP/host" --lib --release
+      - name: Empacotar e verificar APK
+        working-directory: nx2android
+        env:
+          ANDROID_SIGNING_KEY_JSON: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_JSON || '' }}
+        run: |
+          signer="$RUNNER_TEMP/signing-key.json"
+          version="0.0.0-ci.$GITHUB_RUN_NUMBER"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            : "${ANDROID_SIGNING_KEY_JSON:?Configure o secret ANDROID_SIGNING_KEY_JSON para releases}"
+            (umask 077; printf '%s' "$ANDROID_SIGNING_KEY_JSON" > "$signer")
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          trap 'rm -f "$signer"' EXIT
+          mkdir -p ../dist
+          apk="../dist/AlexKiddRecomp-v$version-android-arm64.apk"
+          python nxnative/dm/android/apk/mkapk.py "$RUNNER_TEMP/host/libdmhost.so" "$apk" "$signer" \
+            --package xyz.thomasdev.alexkiddrecomp --label "Alex Kidd Recomp" --lib dmhost \
+            --landscape --release --version-name "$version" --version-code "$GITHUB_RUN_NUMBER" \
+            --asset overlay/theme.tsv=nxnative/dm/android/themes/ergo/theme.tsv \
+            --asset overlay/phone.png=nxnative/dm/android/themes/ergo/phone.png \
+            --asset overlay/tablet.png=nxnative/dm/android/themes/ergo/tablet.png \
+            --asset licenses/nxnative.txt=nxnative/LICENSE
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          cp ../recomplauncher.json ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [manifest, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-arm64
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            AlexKiddRecomp-*-android-arm64.apk
+            recomplauncher.json

@@ -229,9 +229,8 @@ dados (`AlexKiddInMiracleWorldDx-data/`); a pasta de build do port é
 `<pasta-do-jogo>/010025D01221A000_build/` (lá dentro ficam `profile/`,
 `logs/`, `shader/` e o host). A referência do perfil Android gerado
 está em `profiles/android.tsv` deste repositório (veja
-`profiles/README.md`). O `game.tsv` do perfil **não** está aqui de
-propósito: o porter experimental o regenera a partir do survey do seu
-NSP — não edite um `game.tsv` à mão esperando que o port o respeite.
+`profiles/README.md`). O perfil em `profiles/010025D01221A000/` serve para o CI. O porter
+experimental gera o perfil local a partir do survey do seu NSP.
 
 ### Passo 4 — (Opcional, para rebuildar só o host) Build + repack
 
@@ -282,8 +281,8 @@ imprime o SHA-256 do signer ao empacotar; com `apksigner verify
   arquivos). Depois rode só o Passo 4 acima: rebuild do host +
   repack, instale por cima, **sem refazer o port e sem tocar no data
   pack** — os dados em `files/` continuam lá.
-- **Editar o perfil do jogo:** não há um `game.tsv` pronto neste repo
-  para copiar — o porter o gera no Passo 3. Se quiser ajustar memória
+- **Editar o perfil do jogo:** para builds locais, o porter gera o
+  `game.tsv` no Passo 3. Se quiser ajustar memória
   ou outro valor do perfil, faça isso no perfil gerado em
   `<pasta-do-jogo>/010025D01221A000_build/profile/` e rebuild o host
   com ele, sabendo que os valores do perfil provisório são palpites
@@ -334,11 +333,27 @@ próximos passos são publicados primeiro no grupo.
 Cada pessoa precisa do próprio dump do jogo e das próprias chaves. Não
 distribua arquivos do jogo nem chaves.
 
-## CI
+## Builds e RecompLauncher
 
-O GitHub Actions verifica em cada push e PR se o patch Hide/Show aplica
-na revisão de referência do nx2android. A geração do APK é local e
-usa seu próprio dump e suas chaves.
+O GitHub Actions valida o manifesto, aplica o patch Hide/Show e compila o APK
+**Android arm64**. O artefato `android-arm64` de cada execução de CI usa uma
+assinatura temporária. Para jogar, gere o pacote de dados localmente a partir
+do seu dump e copie-o para `Android/data/xyz.thomasdev.alexkiddrecomp/files/`.
+O perfil de CI foi gerado para a atualização **1.1.0 (v65536)**.
+
+Para preparar uma release, configure o secret `ANDROID_SIGNING_KEY_JSON` com
+o conteúdo do `signing-key.json` dedicado ao fork e envie uma tag `vX.Y.Z`.
+Use a mesma chave em todas as releases. O workflow gera um rascunho com o
+APK assinado no formato `AlexKiddRecomp-vX.Y.Z-android-arm64.apk` e o
+manifesto. Teste o APK em aparelho antes de publicar a release.
+
+Após publicar a primeira release, entre no
+[RecompLauncher](https://recomplauncher.com/submit?platform=pc) com a conta
+GitHub que mantém o fork e envie o repositório com a opção **Android** e o
+padrão de arquivo `AlexKiddRecomp-*-android-arm64.apk`. A listagem deve
+informar que o jogador prepara o pacote de dados com o nx2android. O
+fluxo atual oferece o jogo em Android; Windows e macOS podem rodar o
+porter para preparar o APK e os dados do Android.
 
 ## Créditos
 

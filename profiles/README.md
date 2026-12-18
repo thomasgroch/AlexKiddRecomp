@@ -10,6 +10,10 @@ próprio NSP. Não é preciso copiar este arquivo para lugar nenhum para
 buildar — rode o porter com o seu próprio jogo e as suas próprias
 chaves, como descrito no README principal.
 
-O `game.tsv` do perfil provisório **não** está incluído de propósito:
-ele é regenerado pelo porter e carrega build IDs do dump usado no port
-original.
+O porter regenera o `game.tsv` do build local com os IDs do dump do jogador.
+
+## Perfil do CI
+
+`010025D01221A000/` reúne os metadados que o CI usa para compilar o host
+Android da versão **1.1.0 (v65536)**. O port local continua gerando o
+perfil e o pacote de dados a partir do dump de cada jogador.
