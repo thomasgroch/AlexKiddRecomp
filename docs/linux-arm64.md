@@ -68,3 +68,31 @@ o dispositivo padrão do SDL2. O alvo também roda com `DM_AUDIO=0`.
 `qemu-aarch64`, um sysroot ARM64 com SDL2 e Vulkan, e o driver Vulkan
 software Mesa lavapipe. Essa configuração é experimental e o replay
 gráfico pode ficar abaixo da velocidade necessária para jogar.
+
+### Verificação em x86-64 com a GPU do host
+
+O executável e os módulos do jogo continuam ARM64. No devworkstation
+(Ryzen 7 5700X / RTX 3060) o QEMU user-mode executa o código ARM64; o driver
+Virtio-GPU Venus encaminha Vulkan para a GPU física. O teste usa Xvfb,
+áudio silencioso e saves separados. Não é um release x86-64 nativo.
+
+Com um diretório de runtime já montado (binário `dmhost-graphics`, `mods`,
+`RomFS`, `shaders.dmsv`, sysroot ARM64 com o ICD Virtio e os binários do QEMU
+e virgl), execute:
+
+```sh
+bash tools/smoke-linux-x86-64.sh /tmp/alexkidd-runtime 45
+```
+
+Os logs e capturas ficam no diretório temporário informado. O código de saída
+zero confirma que houve renderização e encerramento limpo no tempo previsto;
+não certifica o gameplay. Use `ALEX_SMOKE_FRAMES` para escolher capturas e
+`ALEX_SMOKE_KEYS` para o roteiro opcional de entrada do runtime.
+
+Em 18/12/2026, com save vazio, o menu aceitou Enter/X; foi possível iniciar
+`New Game`, pular a história com Z e avançar o diálogo, mover e saltar na
+primeira fase via teclado. As capturas confirmaram a mudança de posição.
+O movimento ainda sofre engasgos: a janela medida em torno do quadro 1500
+teve p50 de 49,7 ms (~20 FPS); o log mostra cópias volumosas de buffers para
+a GPU e ausência de suporte ao formato ASTC no teste. Faltam confirmar
+controle físico, áudio audível e estabilidade nas outras fases.
