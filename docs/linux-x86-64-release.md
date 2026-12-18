@@ -23,6 +23,32 @@ o port Android, o manifesto da raiz ou o fluxo de releases dele.
 4. Empacotar só código redistribuível e suas licenças. Não incluir
    arquivos do jogo, chaves, módulos extraídos nem shaders derivados.
 
+## Primeiro marco da ponte de CPU
+
+`tools/smoke-native-bridge.py` usa só o módulo de instruções `a64.py` de um
+checkout confiável do SwitchRecomp já instalado. O programa ARM64 de teste
+é escrito neste repositório e não contém código do jogo. O teste não
+executa instruções ARM diretamente, não usa QEMU e não abre dados do jogo.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 tools/smoke-native-bridge.py \
+  --switchrecomp /caminho/para/SwitchRecomp
+```
+
+Requer Linux x86-64, Clang com alvo AArch64, llvm-objcopy e um compilador C
+nativo. O host compila o assembly sintético, traduz os blocos alcançáveis,
+gera um ELF x86-64, verifica o cabeçalho e executa o ELF diretamente.
+Verifica chamadas e retornos do código traduzido, uma chamada para o
+host, isolamento dos dados locais por thread (TLS), operações de pilha,
+branches e rejeição de acesso fora da memória. Instruções desconhecidas
+falham explicitamente.
+
+Isso prova uma ponte mínima, não a compatibilidade do jogo. Faltam carregar
+e relocacionar os módulos reais, mapear a memória do guest, implementar
+os pontos em que o guest chama o runtime e cobrir as instruções reais
+observadas. O pacote do RecompLauncher continua aguardando o teste da
+primeira fase sem QEMU.
+
 ## Preparação do catálogo (não publica)
 
 ```sh
