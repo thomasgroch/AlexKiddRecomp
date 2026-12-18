@@ -54,12 +54,14 @@ jobs:
       - name: Instalar dependências SDL2 e Vulkan
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev glslc
+          sudo apt-get install -y --no-install-recommends libsdl2-dev glslc mesa-vulkan-drivers xvfb xauth
       - name: Compilar runtime gráfico Linux ARM64
         run: |
           git -C nx2android apply ../patches/linux-arm64-desktop.patch
           python3 tools/build-linux-host.py nx2android --desktop --out build/linux-arm64-desktop
           build/linux-arm64-desktop/dmhost --help
+      - name: Validar janela e swapchain Vulkan
+        run: xvfb-run -a build/linux-arm64-desktop/dmhost --check-vulkan
       - name: Preparar artefato Linux com SDL2
         run: |
           mkdir -p dist/linux-arm64-desktop

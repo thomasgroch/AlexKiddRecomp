@@ -229,7 +229,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..c531d0ff830b971b01448e3ce68fa2f6
  }
  vkpool_t *vk_pool_of(uint64_t addr, uint64_t len) {
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618cb58680c9 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..2546db94a8bb22d71cce096bf43e7d525d0914b0 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
 @@ -3,7 +3,14 @@
@@ -239,10 +239,10 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
 +#if defined(DM_LINUX_DESKTOP)
 +#include "window_sdl.h"
 +#include <SDL_vulkan.h>
-+typedef SDL_Window present_window;
++typedef SDL_Window present_window_t;
 +#else
  #include <android/native_window.h>
-+typedef ANativeWindow present_window;
++typedef ANativeWindow present_window_t;
 +#endif
  #include <string.h>
  #include <math.h>
@@ -253,9 +253,9 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
 
 -__attribute__((weak)) ANativeWindow *dm_front_window(void) { return NULL; }
 +#if defined(DM_LINUX_DESKTOP)
-+present_window *dm_front_window(void);
++present_window_t *dm_front_window(void);
 +#else
-+__attribute__((weak)) present_window *dm_front_window(void) { return NULL; }
++__attribute__((weak)) present_window_t *dm_front_window(void) { return NULL; }
 +#endif
  static uint64_t g_presents;
  // Vulkan present IDs include overlay redraws; only the game's tickets have a time for the NVN frame statistics.
@@ -265,7 +265,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
  static VkFormat g_want = VK_FORMAT_R8G8B8A8_UNORM;
  static VkSemaphore g_acq[8], g_done_sem[8]; static VkFence g_pfence[8]; static VkCommandPool g_ppool; static VkCommandBuffer g_pcb[8]; static uint32_t g_pi;
 -static ANativeWindow *g_win;
-+static present_window *g_win;
++static present_window_t *g_win;
  static VkImageView g_sview[8];
  // Where the game's picture lies in the window (fractions: x, y, width, height; aspect kept, black borders around it), for the front end's touch points, which hle_touch.c
  // takes relative to the picture: normalized by the whole window, a tap in Unpacking's 3040x1904 window (97 px borders) was off by up to 5% of the height
@@ -274,7 +274,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
  }
  static int swap_make(void) {
 -    ANativeWindow *w = dm_front_window();
-+    present_window *w = dm_front_window();
++    present_window_t *w = dm_front_window();
      if (w != g_win) { swap_destroy(); g_win = w; }
      if (!w) return 0;
      if (g_swap) return 1;
@@ -306,7 +306,22 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
      uint32_t n = caps.minImageCount < 3 ? 3 : caps.minImageCount; if (caps.maxImageCount && n > caps.maxImageCount) n = caps.maxImageCount;
      VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, NULL, 0, g_surf, n, g_sfmt, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, g_sext, 1,
          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
-@@ -845,15 +872,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+@@ -136,6 +163,14 @@ static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler sam
+ static struct { const ov_theme *t; VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; VkBuffer up; VkDeviceMemory upm; uint32_t upk; int ready; } g_tt[2];   // per layout
+ // Without dynamic rendering (a Vulkan 1.1 / 1.2 device, V.has_dynrender) the overlay draws in a render pass object over the swapchain image: one pass for the swapchain's
+ // format (load and store, the image already in COLOR_ATTACHMENT_OPTIMAL), and a framebuffer per swapchain image, made again when its view or the extent changes
++#if defined(DM_LINUX_DESKTOP)
++void linux_vulkan_probe(void) {
++    if (!swap_make()) die("[vk] could not initialize the SDL swapchain");
++    LOG("[vk] SDL swapchain validated");
++    swap_destroy();
++}
++#endif
++
+ static VkRenderPass ov_rp(void) {
+     static VkFormat fmt; if (g_ov.rp && fmt == g_sfmt) return g_ov.rp;
+     if (g_ov.rp) { vkDestroyRenderPass(V.dev, g_ov.rp, NULL); g_ov.rp = VK_NULL_HANDLE; }   // the swapchain's format changed (g_want); swap_destroy dropped its framebuffers
+@@ -845,15 +880,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
      pthread_mutex_unlock(&g_pq_mu);
      return n;
  }
@@ -327,10 +342,24 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618c
      // without display times (no VK_GOOGLE_display_timing, no window, or none came back) the hand-over time stands in, as before: the governor's late check needs readings
      { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded); struct timespec ts; if (!disp) clock_gettime(CLOCK_MONOTONIC, &ts);
 diff --git a/nxnative/dm/host/hle_audio.c b/nxnative/dm/host/hle_audio.c
-index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..7565d8616cc404d95b091c54febd85c46ce637bf 100644
+index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..274542e27c956dcac017036fb171021b22b97b76 100644
 --- a/nxnative/dm/host/hle_audio.c
 +++ b/nxnative/dm/host/hle_audio.c
-@@ -228,13 +228,13 @@ static void backend_stop(aout *a) {
+@@ -207,7 +207,12 @@ static void *au_create_th(void *a) { return (void *)(intptr_t)au_create(a); }
+ static void au_open(aout *a) {
+     pthread_t t; void *r = NULL;
+     if (pthread_create(&t, NULL, au_create_th, a) || pthread_join(t, &r)) die("AudioUnit setup: cannot start its thread");
+-    OSStatus st = (OSStatus)(intptr_t)r; if (st) die("AudioUnit setup failed (status %d)", (int)st);
++    OSStatus st = (OSStatus)(intptr_t)r;
++#if defined(DM_LINUX_DESKTOP)
++    if (st) LOG("SDL audio unavailable (status %d); using the silent sink", (int)st);
++#else
++    if (st) die("AudioUnit setup failed (status %d)", (int)st);
++#endif
+ }
+ // Silent sink: consumes in real time at 48 kHz every 5 ms. When more than 100 ms behind (iOS suspended the whole process in the background, SIGSTOP on the Mac), restart the count from now and do not make up the missed time --
+ // making it up would pull hundreds of times in one go (seconds' worth), releasing all of the game's buffers and logging hundreds of underruns; a suspended console does not play that stretch either
+@@ -228,13 +233,13 @@ static void backend_stop(aout *a) {
      if (a->backend == BK_AU) { AudioOutputUnitStop(a->au); a->backend = BK_NONE; }
      else if (a->backend == BK_NULL) null_stop(a);
  }
@@ -346,6 +375,31 @@ index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..7565d8616cc404d95b091c54febd85c4
      return 0;
  #else
      const char *e = getenv("DM_AUDIO");
+diff --git a/nxnative/dm/host/main.c b/nxnative/dm/host/main.c
+index 030992b09906e7f2f7866462c658305ac2affb21..59361fe848d3ef08619dcad1632c5ee825725673 100644
+--- a/nxnative/dm/host/main.c
++++ b/nxnative/dm/host/main.c
+@@ -121,7 +121,20 @@ void dm_host_preload_start(int argc, char **argv) {
+     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20);
+     if (pthread_create(&g_pre.th, &a, preload_thread, NULL)) die("dm_host_preload_start: cannot start the thread");
+ }
++#if defined(DM_LINUX_DESKTOP)
++static void desktop_probe(void) {
++    void linux_vulkan_probe(void);
++    linux_vulkan_probe();
++}
++#endif
++
+ int main(int argc, char **argv) {
++#if defined(DM_LINUX_DESKTOP)
++    if (argc == 2 && !strcmp(argv[1], "--check-vulkan")) {
++        front_run(desktop_probe);
++        return 0;
++    }
++#endif
+ #if defined(DM_LINUX)
+     if (argc == 2 && !strcmp(argv[1], "--help")) {
+         puts("usage: dmhost <dir> [mod...] [-- game arguments...]");
 diff --git a/nxnative/dm/linux/audio_sdl.c b/nxnative/dm/linux/audio_sdl.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..ed1b2db22c45199282ba3a019c366a5888b47237

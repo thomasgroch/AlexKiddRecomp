@@ -47,6 +47,12 @@ def main():
     platform_sources = [dm / "linux/media_headless.c"]
     libraries = ["-pthread", "-ldl", "-lm"]
     if args.desktop:
+        subprocess.run(
+            [sys.executable, dm / "android/tools/android_profile.py", "header",
+             game, out / "android_profile.h"],
+            env=env,
+            check=True,
+        )
         c_flags += ["-DDM_LINUX_DESKTOP=1", f"-I{dm / 'linux'}", f"-I{dm / 'android'}",
                     f"-I{dm / 'third_party/vulkan-headers/include'}"]
         c_flags += shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True))
