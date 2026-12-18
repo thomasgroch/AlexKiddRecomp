@@ -1,8 +1,8 @@
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
-index 4bdef7a7374095d5cea60b7510be4b9f816593c2..017d148fa6b5641d7d59030d92f27ebcdadefa67 100644
+index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d29236eba 100644
 --- a/nxnative/dm/android/gfx_vk.h
 +++ b/nxnative/dm/android/gfx_vk.h
-@@ -4,9 +4,17 @@
+@@ -4,10 +4,22 @@
  // Version 1 is correct-first: whole-pipeline barriers between passes, full pipelines with a small dynamic state set, descriptor sets per draw.
  #pragma once
  #define VK_NO_PROTOTYPES
@@ -17,10 +17,15 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..017d148fa6b5641d7d59030d92f27ebc
 +#define VK_ANDROID_INSTANCE_FNS(X) X(vkCreateAndroidSurfaceKHR)
 +#define VK_ANDROID_DEVICE_FNS(X) X(vkGetAndroidHardwareBufferPropertiesANDROID)
 +#endif
++#if defined(DM_LINUX_DESKTOP)
++#include <vulkan/vulkan_core.h>
++#else
  #include <vulkan/vulkan.h>
++#endif
  #include <pthread.h>
  #include <stdatomic.h>
-@@ -24,7 +32,7 @@
+ #include <stdint.h>
+@@ -24,7 +36,7 @@
      X(vkCreateInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceFeatures2) \
      X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr) \
      X(vkEnumerateDeviceExtensionProperties) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
@@ -29,7 +34,7 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..017d148fa6b5641d7d59030d92f27ebc
  #define VK_DEV_FNS(X) \
      X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkBindImageMemory) X(vkGetBufferMemoryRequirements) \
      X(vkGetImageMemoryRequirements) X(vkCreateImage) X(vkDestroyImage) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkMapMemory) \
-@@ -37,7 +45,7 @@
+@@ -37,7 +49,7 @@
      X(vkCmdSetDepthBias) X(vkCmdSetLineWidth) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdDrawIndexed) X(vkCmdDrawIndirect) X(vkCmdDrawIndexedIndirect) X(vkCmdDispatch) X(vkCmdDispatchIndirect) \
      X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreateComputePipelines) X(vkCreatePipelineCache) \
      X(vkGetPipelineCacheData) X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
@@ -613,13 +618,13 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
      (void)input; (void)output;
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..04a1c6cd74be9ddb465baab97fa2866a767621e4
+index 0000000000000000000000000000000000000000..980a0466c43b44034c51dda9c63e3a97e1edad77
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
 @@ -0,0 +1,7 @@
 +#pragma once
 +
-+#include <vulkan/vulkan.h>
++#include <vulkan/vulkan_core.h>
 +
 +const char **linux_window_extensions(unsigned *count);
 +VkSurfaceKHR linux_window_surface(VkInstance instance);
