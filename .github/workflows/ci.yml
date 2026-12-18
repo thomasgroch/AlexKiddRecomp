@@ -62,7 +62,7 @@ jobs:
           apk="../dist/AlexKiddRecomp-v$version-android-arm64.apk"
           python nxnative/dm/android/apk/mkapk.py "$RUNNER_TEMP/host/libdmhost.so" "$apk" "$signer" \
             --package xyz.thomasdev.alexkiddrecomp --label "Alex Kidd Recomp" --lib dmhost \
-            --landscape --release --version-name "$version" --version-code "$GITHUB_RUN_NUMBER" \
+            --landscape --release --version-name "$version" --version-code "$((65537 + GITHUB_RUN_NUMBER))" \
             --asset overlay/theme.tsv=nxnative/dm/android/themes/ergo/theme.tsv \
             --asset overlay/phone.png=nxnative/dm/android/themes/ergo/phone.png \
             --asset overlay/tablet.png=nxnative/dm/android/themes/ergo/tablet.png \
@@ -71,7 +71,7 @@ jobs:
             --asset licenses/stb_vorbis.txt=nxnative/dm/third_party/stb_vorbis/LICENSE \
             --asset licenses/bcdec.txt=nxnative/dm/third_party/bcdec/LICENSE \
             --asset licenses/vulkan-headers.txt=nxnative/dm/third_party/vulkan-headers/LICENSE.md
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           cp ../recomplauncher.json ../dist/
       - uses: actions/upload-artifact@v4
         with:
