@@ -44,7 +44,7 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \
 diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
-index b12880581798f1f335770376b1d00e0e41e9982d..c531d0ff830b971b01448e3ce68fa2f667bf8696 100644
+index b12880581798f1f335770376b1d00e0e41e9982d..e521affeda3580ae01c54d9b7efb7728a703e43e 100644
 --- a/nxnative/dm/android/gfx_vk_core.c
 +++ b/nxnative/dm/android/gfx_vk_core.c
 @@ -10,7 +10,11 @@
@@ -228,6 +228,35 @@ index b12880581798f1f335770376b1d00e0e41e9982d..c531d0ff830b971b01448e3ce68fa2f6
      }
  }
  vkpool_t *vk_pool_of(uint64_t addr, uint64_t len) {
+@@ -430,12 +487,26 @@ struct vksub {
+ };
+ enum { GW_SUB = 64 };
+ static vksub_t g_slot[NSLOT]; static int g_cur = -1; uint64_t g_cmd_gen;   // g_cmd_gen: main command buffers begun (gfx_vk_exec.c bind cache)
++void dm_guest_write_prepare(void *address, size_t length);
+ static void pools_copy_back(const struct vksub *s) {
+     pthread_rwlock_rdlock(&g_pool_mu);
+     for (int i = 0; i < g_npool; i++) { vkpool_t *p = &g_pool[i]; if (!p->shadow || !p->synced) continue;
++#if !defined(DM_LINUX_DESKTOP)
+         if (!(p->flags & 0x2)) { memcpy((void *)(uintptr_t)p->lo, p->shadow, p->hi - p->lo); continue; }
+-        for (int k = 0; k < s->ngw; k++) { uint64_t lo = s->gw[k].lo > p->lo ? s->gw[k].lo : p->lo, hi = s->gw[k].hi < p->hi ? s->gw[k].hi : p->hi;
+-            if (lo < hi) memcpy((void *)(uintptr_t)lo, p->shadow + (lo - p->lo), hi - lo); } }
++#endif
++        for (int k = 0; k < s->ngw; k++) {
++            uint64_t lo = s->gw[k].lo > p->lo ? s->gw[k].lo : p->lo;
++            uint64_t hi = s->gw[k].hi < p->hi ? s->gw[k].hi : p->hi;
++            if (lo < hi) {
++                void *dest = (void *)(uintptr_t)lo;
++#if defined(DM_LINUX_DESKTOP)
++                // CPU dirty tracking may have made these guest pages read-only.
++                dm_guest_write_prepare(dest, hi - lo);
++#endif
++                memcpy(dest, p->shadow + (lo - p->lo), hi - lo);
++            }
++        }
++    }
+     pthread_rwlock_unlock(&g_pool_mu);
+ }
+ static VkCommandBuffer g_slot_main_cb(void) { return g_slot[g_cur].main; }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
 index 816c47854db22f576bf2a0378fede8a452c3754b..2546db94a8bb22d71cce096bf43e7d525d0914b0 100644
 --- a/nxnative/dm/android/gfx_vk_present.c

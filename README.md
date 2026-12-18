@@ -357,8 +357,8 @@ porter para preparar o APK e os dados do Android.
 
 ## Runtime Linux ARM64
 
-O [alvo experimental de diagnóstico](docs/linux-arm64.md) compila o
-runtime Linux ARM64 e roda os módulos do jogo em modo sem janela.
+O [runtime experimental para Linux ARM64](docs/linux-arm64.md) tem um alvo
+com janela SDL2, Vulkan, áudio e entrada, além do alvo de diagnóstico.
 O código do jogo e a RomFS são preparados localmente com a própria cópia.
 
 ## Créditos

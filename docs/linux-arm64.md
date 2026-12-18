@@ -1,6 +1,6 @@
-# Runtime experimental para Linux ARM64
+# Runtime Linux ARM64
 
-Este alvo compila o loader e a camada de serviços do nxnative como um
+O alvo sem janela compila o loader e a camada de serviços do nxnative como um
 executável Linux arm64. Ele foi feito para diagnóstico de inicialização
 com o backend gráfico sem janela e a saída de áudio silenciosa.
 A execução usa módulos do Switch reescritos para a ABI de TLS do Linux.
@@ -37,6 +37,34 @@ DM_ROMFS="$EXTRACT/RomFS" DM_SAVE="$PWD/build/linux-arm64/saves" \
   build/linux-arm64/dmhost build/linux-arm64/mods
 ```
 
-A build com janela requer um backend de apresentação, memória gráfica e
-entrada para desktop. Para máquinas x64, o host também precisa executar
-código ARM64 do Switch.
+## Compilar e rodar com janela
+
+Em Linux ARM64, instale SDL2 (incluindo headers), `pkg-config`, `glslc` e
+o driver Vulkan. Depois de aplicar o patch do host acima, aplique também o
+patch de desktop.
+
+```sh
+git -C nx2android apply ../patches/linux-arm64-desktop.patch
+python3 tools/build-linux-host.py nx2android --desktop --out build/linux-arm64-desktop
+build/linux-arm64-desktop/dmhost --check-vulkan
+```
+
+Use o `shaders.dmsv` que o porter gerou para a mesma atualização. O runtime
+usa a RomFS e os shaders do dump local e os módulos reescritos com
+`DM_TARGET=linux`. Defina `SHADERS` como o caminho para o arquivo.
+
+```sh
+DM_ROMFS="$EXTRACT/RomFS" DM_VK_SHADERS="$SHADERS" \
+  DM_SAVE="$PWD/build/linux-arm64/saves" DM_TEMP="$PWD/build/linux-arm64/temp" \
+  build/linux-arm64-desktop/dmhost build/linux-arm64/mods
+```
+
+Setas movem o personagem. `Z`, `X`, `A`, `S`, `Q` e `W` são os
+botões de ação, Enter é Plus e Shift direito é Minus. O primeiro controle
+compatível com SDL2 é detectado ao conectar. A saída de áudio PCM usa
+o dispositivo padrão do SDL2. O alvo também roda com `DM_AUDIO=0`.
+
+**Linux x86-64.** O executável do CI é ARM64. O teste em x86-64 usa
+`qemu-aarch64`, um sysroot ARM64 com SDL2 e Vulkan, e o driver Vulkan
+software Mesa lavapipe. Essa configuração é experimental e o replay
+gráfico pode ficar abaixo da velocidade necessária para jogar.
