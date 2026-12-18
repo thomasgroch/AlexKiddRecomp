@@ -36,3 +36,16 @@ jobs:
         run: |
           file build/linux-arm64/dmhost
           build/linux-arm64/dmhost --help | grep -F 'usage: dmhost <dir>'
+      - name: Preparar artefato de diagnóstico
+        run: |
+          mkdir -p dist/linux-arm64-headless
+          cp build/linux-arm64/dmhost docs/linux-arm64.md dist/linux-arm64-headless/
+          cp nx2android/nxnative/LICENSE dist/linux-arm64-headless/LICENSE-nxnative
+          cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/linux-arm64-headless/LICENSE-libvpx
+          cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/linux-arm64-headless/LICENSE-stb-vorbis
+          tar -czf dist/alex-kidd-linux-arm64-headless.tar.gz -C dist linux-arm64-headless
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-headless
+          path: dist/alex-kidd-linux-arm64-headless.tar.gz
+          if-no-files-found: error
