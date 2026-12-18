@@ -33,7 +33,8 @@ jobs:
       - name: Aplicar patch Hide/Show
         working-directory: nx2android
         run: git apply ../patches/hide.patch
-      - name: Instalar Android NDK
+      - uses: android-actions/setup-android@v3
+      - name: Instalar Android NDK e ferramentas de assinatura
         run: sdkmanager 'ndk;27.2.12479018' 'build-tools;35.0.0'
       - name: Compilar Android arm64
         working-directory: nx2android
@@ -64,7 +65,11 @@ jobs:
             --asset overlay/theme.tsv=nxnative/dm/android/themes/ergo/theme.tsv \
             --asset overlay/phone.png=nxnative/dm/android/themes/ergo/phone.png \
             --asset overlay/tablet.png=nxnative/dm/android/themes/ergo/tablet.png \
-            --asset licenses/nxnative.txt=nxnative/LICENSE
+            --asset licenses/nxnative.txt=nxnative/LICENSE \
+            --asset licenses/libvpx.txt=nxnative/dm/third_party/libvpx/LICENSE \
+            --asset licenses/stb_vorbis.txt=nxnative/dm/third_party/stb_vorbis/LICENSE \
+            --asset licenses/bcdec.txt=nxnative/dm/third_party/bcdec/LICENSE \
+            --asset licenses/vulkan-headers.txt=nxnative/dm/third_party/vulkan-headers/LICENSE.md
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           cp ../recomplauncher.json ../dist/
       - uses: actions/upload-artifact@v4
