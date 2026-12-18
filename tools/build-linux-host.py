@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build the Linux arm64 diagnostic host after applying linux-arm64-headless.patch."""
+"""Build the Linux arm64 host after applying linux-arm64-headless.patch."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import shlex
 import subprocess
+import struct
 import sys
 
 
@@ -13,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("nx2android", type=Path, help="patched nx2android checkout")
     parser.add_argument("--out", type=Path, default=Path("build/linux-arm64"))
+    parser.add_argument("--desktop", action="store_true", help="build the SDL2 and Vulkan runtime")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
     dm = args.nx2android.resolve() / "nxnative/dm"
@@ -41,15 +43,35 @@ def main():
         *[f"-I{path}" for path in includes], *vpx_includes,
     ]
     cc = shlex.split(os.environ.get("CC", "clang"))
+    source_patterns = ["host/*.c", "gfx/*.c", "gfx/nvn/*.c", "gfx/tex/*.c"]
+    platform_sources = [dm / "linux/media_headless.c"]
+    libraries = ["-pthread", "-ldl", "-lm"]
+    if args.desktop:
+        c_flags += ["-DDM_LINUX_DESKTOP=1", f"-I{dm / 'linux'}", f"-I{dm / 'android'}",
+                    f"-I{dm / 'third_party/vulkan-headers/include'}"]
+        c_flags += shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True))
+        libraries += shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2"], text=True))
+        source_patterns.append("android/gfx_vk*.c")
+        platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c"]
+        for shader in sorted((dm / "android/shaders").glob("*.*")):
+            spv = out / (shader.name + ".spv")
+            subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", shader, "-o", spv], check=True)
+            words = ", ".join(hex(word) for (word,) in struct.iter_unpack("<I", spv.read_bytes()))
+            name = shader.name.replace(".", "_")
+            (out / (name + ".spv.h")).write_text(
+                f"static const uint32_t {name}_spv[] = {{{words}}};\n", encoding="utf-8"
+            )
+    else:
+        platform_sources += [dm / "linux/front_headless.c", dm / "android/gfx_null.c"]
     sources = [
         (source, c_flags)
-        for pattern in ("host/*.c", "gfx/*.c", "gfx/nvn/*.c", "gfx/tex/*.c", "linux/*.c")
+        for pattern in source_patterns
         for source in sorted(dm.glob(pattern))
         if source.name != "hle_movie_avc.c"
     ]
     for source in (
         compat / "darwin_compat.c", compat / "darwin_symbols.c", compat / "sha256.c",
-        dm / "android/gfx_null.c", dm / "android/gfx_common.c",
+        dm / "android/gfx_common.c", *platform_sources,
     ):
         sources.append((source, c_flags))
     sources.extend((source, ["-O2", *vpx_includes]) for source in sorted(vpx.rglob("*.c")))
@@ -71,7 +93,7 @@ def main():
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         objects = list(pool.map(compile_source, sources))
-    subprocess.run([*cc, "-o", out / "dmhost", *objects, "-pthread", "-ldl", "-lm"], check=True)
+    subprocess.run([*cc, "-o", out / "dmhost", *objects, *libraries], check=True)
 
 
 if __name__ == "__main__":

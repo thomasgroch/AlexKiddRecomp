@@ -1,0 +1,626 @@
+diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
+index 4bdef7a7374095d5cea60b7510be4b9f816593c2..017d148fa6b5641d7d59030d92f27ebcdadefa67 100644
+--- a/nxnative/dm/android/gfx_vk.h
++++ b/nxnative/dm/android/gfx_vk.h
+@@ -4,9 +4,17 @@
+ // Version 1 is correct-first: whole-pipeline barriers between passes, full pipelines with a small dynamic state set, descriptor sets per draw.
+ #pragma once
+ #define VK_NO_PROTOTYPES
++#if defined(DM_LINUX_DESKTOP)
++#include <SDL.h>
++#define VK_ANDROID_INSTANCE_FNS(X)
++#define VK_ANDROID_DEVICE_FNS(X)
++#else
+ #define VK_USE_PLATFORM_ANDROID_KHR
+ #include <android/hardware_buffer.h>
+ #include <android/native_window.h>
++#define VK_ANDROID_INSTANCE_FNS(X) X(vkCreateAndroidSurfaceKHR)
++#define VK_ANDROID_DEVICE_FNS(X) X(vkGetAndroidHardwareBufferPropertiesANDROID)
++#endif
+ #include <vulkan/vulkan.h>
+ #include <pthread.h>
+ #include <stdatomic.h>
+@@ -24,7 +32,7 @@
+     X(vkCreateInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceFeatures2) \
+     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr) \
+     X(vkEnumerateDeviceExtensionProperties) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
+-    X(vkCreateAndroidSurfaceKHR) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR)
++    VK_ANDROID_INSTANCE_FNS(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR)
+ #define VK_DEV_FNS(X) \
+     X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkBindImageMemory) X(vkGetBufferMemoryRequirements) \
+     X(vkGetImageMemoryRequirements) X(vkCreateImage) X(vkDestroyImage) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkMapMemory) \
+@@ -37,7 +45,7 @@
+     X(vkCmdSetDepthBias) X(vkCmdSetLineWidth) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdDrawIndexed) X(vkCmdDrawIndirect) X(vkCmdDrawIndexedIndirect) X(vkCmdDispatch) X(vkCmdDispatchIndirect) \
+     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreateComputePipelines) X(vkCreatePipelineCache) \
+     X(vkGetPipelineCacheData) X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
+-    X(vkCreateBufferView) X(vkDestroyBufferView) X(vkGetAndroidHardwareBufferPropertiesANDROID) \
++    X(vkCreateBufferView) X(vkDestroyBufferView) VK_ANDROID_DEVICE_FNS(X) \
+     X(vkCreateQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
+     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
+     X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \
+diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
+index b12880581798f1f335770376b1d00e0e41e9982d..c531d0ff830b971b01448e3ce68fa2f667bf8696 100644
+--- a/nxnative/dm/android/gfx_vk_core.c
++++ b/nxnative/dm/android/gfx_vk_core.c
+@@ -10,7 +10,11 @@
+ #include "gfx_vk.h"
+ #include "nvn_hmap.h"
+ #include "nvn_dirty.h"
++#if defined(DM_LINUX_DESKTOP)
++#include "window_sdl.h"
++#else
+ #include <android/hardware_buffer.h>
++#endif
+ #include <dlfcn.h>
+ #include <errno.h>
+ #include <string.h>
+@@ -52,18 +56,33 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL vk_validation_msg(VkDebugUtilsMessageSever
+
+ void vk_init(void) {
+     static int done; if (done) return; done = 1;
++#if defined(DM_LINUX_DESKTOP)
++    void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
++#else
+     void *lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++#endif
+     if (!lib) die("[vk] libvulkan.so: %s", dlerror());
+     p_vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
+     vkCreateInstance = (PFN_vkCreateInstance)p_vkGetInstanceProcAddr(NULL, "vkCreateInstance");
+-    const char *iext[] = {"VK_KHR_surface", "VK_KHR_android_surface", "VK_EXT_debug_utils"};
++    unsigned required_extensions;
++    const char *iext[32];
++#if defined(DM_LINUX_DESKTOP)
++    const char **extensions = linux_window_extensions(&required_extensions);
++    if (required_extensions >= sizeof iext / sizeof *iext) die("[vk] too many required instance extensions");
++    memcpy(iext, extensions, required_extensions * sizeof *iext);
++#else
++    required_extensions = 2;
++    iext[0] = "VK_KHR_surface";
++    iext[1] = "VK_KHR_android_surface";
++#endif
++    iext[required_extensions] = "VK_EXT_debug_utils";
+     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "dmhost", 1, "nxnative", 1, VK_API_VERSION_1_3};
+     // DM_VK_VALIDATE=1: Khronos's validation layer, which the APK carries only when built with it (mkapk.py --extra-so); its messages go to the log
+     int validate = getenv("DM_VK_VALIDATE") && atoi(getenv("DM_VK_VALIDATE"));
+     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
+-    VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, NULL, 0, &app, validate ? 1u : 0u, layers, validate ? 3u : 2u, iext};
++    VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, NULL, 0, &app, validate ? 1u : 0u, layers, required_extensions + (validate ? 1u : 0u), iext};
+     VkResult ir = vkCreateInstance(&ici, NULL, &V.inst);
+-    if (ir && validate) { VKLOG("[RED] validation layer not available (%d): running without it", ir); validate = 0; ici.enabledLayerCount = 0; ici.enabledExtensionCount = 2; ir = vkCreateInstance(&ici, NULL, &V.inst); }
++    if (ir && validate) { VKLOG("[RED] validation layer not available (%d): running without it", ir); validate = 0; ici.enabledLayerCount = 0; ici.enabledExtensionCount = required_extensions; ir = vkCreateInstance(&ici, NULL, &V.inst); }
+     VKCHK(ir);
+     if (validate) {
+         PFN_vkCreateDebugUtilsMessengerEXT mk = (PFN_vkCreateDebugUtilsMessengerEXT)p_vkGetInstanceProcAddr(V.inst, "vkCreateDebugUtilsMessengerEXT");
+@@ -83,11 +102,26 @@ void vk_init(void) {
+             VK_API_VERSION_MINOR(V.props.apiVersion), VK_API_VERSION_PATCH(V.props.apiVersion), d >> 22, d >> 12 & 0x3ff, d & 0xfff, d); }
+     uint32_t qn = 0; vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, NULL);
+     VkQueueFamilyProperties qp[16]; if (qn > 16) qn = 16; vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, qp);
++#if defined(DM_LINUX_DESKTOP)
++    VkSurfaceKHR surface = linux_probe_surface(V.inst);
++    if (!surface) die("[vk] cannot create desktop surface");
++    for (V.qf = 0; V.qf < qn; ++V.qf) {
++        VkBool32 present = VK_FALSE;
++        VKCHK(vkGetPhysicalDeviceSurfaceSupportKHR(V.pd, V.qf, surface, &present));
++        if (present && (qp[V.qf].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
++                       (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) break;
++    }
++#else
+     V.qf = 0; while (V.qf < qn && (qp[V.qf].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) != (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) V.qf++;
++#endif
+     if (V.qf == qn) die("[vk] no graphics + compute queue");
+     uint32_t ne = 0; vkEnumerateDeviceExtensionProperties(V.pd, NULL, &ne, NULL);
+     VkExtensionProperties *ex = calloc(ne, sizeof *ex); vkEnumerateDeviceExtensionProperties(V.pd, NULL, &ne, ex);
+-    const char *want[] = {"VK_KHR_swapchain", "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign", "VK_EXT_custom_border_color",
++    const char *want[] = {"VK_KHR_swapchain",
++#if !defined(DM_LINUX_DESKTOP)
++                          "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign",
++#endif
++                          "VK_EXT_custom_border_color",
+                           "VK_EXT_robustness2", "VK_EXT_depth_clip_control", "VK_EXT_provoking_vertex", "VK_EXT_index_type_uint8", "VK_EXT_transform_feedback",
+                           "VK_GOOGLE_display_timing"};
+     const char *on[64]; uint32_t non = 0;
+@@ -216,6 +250,7 @@ static uint32_t g_pool_gen;   // bumped under the write lock when a pool is adde
+ static uint16_t g_pool_ord[MAXPOOL];
+ static int pool_ord_cmp(const void *a, const void *b) { uint64_t x = g_pool[*(const uint16_t *)a].lo, y = g_pool[*(const uint16_t *)b].lo; return x < y ? -1 : x > y; }
+ static void pool_ord_make(void) { for (int i = 0; i < g_npool; i++) g_pool_ord[i] = (uint16_t)i; qsort(g_pool_ord, (size_t)g_npool, sizeof *g_pool_ord, pool_ord_cmp); }
++#if !defined(DM_LINUX_DESKTOP)
+ static int recv_fds(int sock, int *fds, int max) {
+     char data[4096], ctl[CMSG_SPACE(sizeof(int) * 16)]; struct iovec iov = {data, sizeof data};
+     struct msghdr m = {0}; m.msg_iov = &iov; m.msg_iovlen = 1; m.msg_control = ctl; m.msg_controllen = sizeof ctl;
+@@ -226,11 +261,13 @@ static int recv_fds(int sock, int *fds, int max) {
+             for (size_t i = 0; i < (c->cmsg_len - CMSG_LEN(0)) / sizeof(int) && n < max; i++) fds[n++] = ((int *)CMSG_DATA(c))[i];
+     return n;
+ }
++#endif
+ static const VkBufferUsageFlags POOL_USAGE0 = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
+     VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+ #define POOL_USAGE (POOL_USAGE0 | (V.has_xfb ? VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT : 0))   // any pool range may be a transform feedback buffer
+ // Zero copy: the pages of [mem, mem+size) become an AHardwareBuffer's, imported as a VkBuffer. 0 on success
++#if !defined(DM_LINUX_DESKTOP)
+ static int pool_zero_copy(vkpool_t *p, uint8_t *mem, uint64_t size) {
+     AHardwareBuffer_Desc d = {(uint32_t)size, 1, 1, AHARDWAREBUFFER_FORMAT_BLOB,
+         AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER, 0, 0, 0};
+@@ -259,6 +296,7 @@ static int pool_zero_copy(vkpool_t *p, uint8_t *mem, uint64_t size) {
+     p->ahb = ahb; p->zero_copy = 1;
+     return 0;
+ }
++#endif
+ // A zero-copy pool's dma-buf mapped again over [mem, mem+len) in one piece per chunk, read-only (nvn_dirty_defrag: the mappings its protection split never merge). 0 = done
+ int vk_pool_remap_ro(void *mem, size_t len) {
+     int rc = 0; uint64_t done = 0;
+@@ -266,22 +304,26 @@ int vk_pool_remap_ro(void *mem, size_t len) {
+     for (int i = 0; i < g_npool && !rc; i++) {
+         vkpool_t *p = &g_pool[i]; if (p->base != (uint64_t)(uintptr_t)mem || p->end - p->base != len) continue;
+         if (!p->zero_copy) { if (!p->shadow) { rc = -1; break; } done += p->hi - p->lo; continue; }   // a copied pool: nothing to map again (its protection stays as it is), and done, so defrag stops taking its pages busy
++#if !defined(DM_LINUX_DESKTOP)
+         int sv[2], fds[16], nfd = -1; if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)) { rc = -1; break; }
+         if (!AHardwareBuffer_sendHandleToUnixSocket(p->ahb, sv[0])) nfd = recv_fds(sv[1], fds, 16);
+         close(sv[0]); close(sv[1]);
+         void *at = (void *)(uintptr_t)p->lo; rc = nfd >= 1 && mmap(at, p->hi - p->lo, PROT_READ, MAP_SHARED | MAP_FIXED, fds[0], 0) == at ? 0 : -1;
+         for (int k = 0; k < nfd; k++) close(fds[k]);
+         if (!rc) done += p->hi - p->lo;
++#endif
+     }
+     pthread_rwlock_unlock(&g_pool_mu);
+     return !rc && done == len ? 0 : -1;
+ }
++#if !defined(DM_LINUX_DESKTOP)
+ static void pool_copy_back(vkpool_t *p) {   // the pages go back to anonymous memory with the buffer's contents (the game may reuse the memory)
+     uint64_t size = p->hi - p->lo; uint8_t *mem = (uint8_t *)(uintptr_t)p->lo;
+     uint8_t *save = malloc(size); if (save) memcpy(save, mem, size);
+     mmap(mem, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+     if (save) { memcpy(mem, save, size); free(save); }
+ }
++#endif
+ // Pools over ZC_CHUNK are made of chunks of at most that size, each a pool entry with an AHardwareBuffer of its own: the Adreno 830's gralloc allocator service
+ // (vendor.qti.hardware.display.allocator-service, snapalloc) aborts on a BLOB of 812 MB ("ubsan: mul-overflow" in SnapConstraintManager::AlignmentToAlignedConstraints),
+ // and the whole Android UI restarts with it; 400 MB ones work (13 Sentinels: Aegis Rim's 0x32c00000-byte pool). A range across two chunks has no buffer (vk_pool_of)
+@@ -289,11 +331,18 @@ static void pool_copy_back(vkpool_t *p) {   // the pages go back to anonymous me
+ static void pool_add_one(const void *mem, uint64_t size, uint64_t base, uint64_t end);
+ // DM_VK_ZEROCOPY_MAX_MB=<n>: pools bigger than n MB are copied, not zero-copy, and kept whole (a copied pool takes no hardware buffer, so no chunks). The Legion Y700
+ // 2023's gralloc aborts the process (no error returned) allocating a hardware buffer for Unicorn Overlord's 860 MB pool, while its pools up to 250 MB are fine
++#if !defined(DM_LINUX_DESKTOP)
+ static int zc_over(uint64_t size) { static uint64_t m = 1; if (m == 1) { const char *e = getenv("DM_VK_ZEROCOPY_MAX_MB"); m = e && atoi(e) > 0 ? (uint64_t)atoi(e) << 20 : 0; } return m && size > m; }
++#endif
+ void mtl_pool_add(const void *mem, uint64_t size) {
+     vk_init();
+     if (!size) return;
+-    uint64_t a = (uint64_t)(uintptr_t)mem, c = ((a | size) & 0xfff) || zc_over(size) ? size : ZC_CHUNK;
++    uint64_t a = (uint64_t)(uintptr_t)mem;
++#if defined(DM_LINUX_DESKTOP)
++    uint64_t c = size;
++#else
++    uint64_t c = ((a | size) & 0xfff) || zc_over(size) ? size : ZC_CHUNK;
++#endif
+     for (uint64_t o = 0; o < size; o += c) pool_add_one((const uint8_t *)mem + o, size - o < c ? size - o : c, a, a + size);
+     if (size > c) VKLOG("memory pool %p +%#llx: %llu chunks of at most %#llx", mem, (unsigned long long)size, (unsigned long long)((size + c - 1) / c), c);
+ }
+@@ -302,7 +351,11 @@ static void pool_add_one(const void *mem, uint64_t size, uint64_t base, uint64_t
+     if (g_npool == MAXPOOL) { pthread_rwlock_unlock(&g_pool_mu); die("[vk] too many memory pools"); }
+     vkpool_t *p = &g_pool[g_npool]; memset(p, 0, sizeof *p);
+     p->lo = (uint64_t)(uintptr_t)mem; p->hi = p->lo + size; p->base = base; p->end = end; { static uint64_t ser; p->serial = ++ser; }
++#if defined(DM_LINUX_DESKTOP)
++    int zc = -4;
++#else
+     int zc = ((uintptr_t)mem & 0xfff) || (size & 0xfff) ? -3 : getenv("DM_VK_NO_ZEROCOPY") ? -4 : zc_over(end - base) ? -5 : pool_zero_copy(p, (uint8_t *)mem, size);
++#endif
+     if (zc) {
+         static int said; if (!said++) VKLOG("[RED] memory pool %p +%#llx could not be zero-copy (%d): a GPU copy is refreshed before each submission (slow)", mem, (unsigned long long)size, zc);
+         VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, POOL_USAGE, VK_SHARING_MODE_EXCLUSIVE};
+@@ -325,9 +378,13 @@ void mtl_pool_del(const void *mem) {
+         if (i == g_npool) { pthread_rwlock_unlock(&g_pool_mu); return; }
+         vkpool_t p = g_pool[i]; g_pool[i] = g_pool[--g_npool]; pool_ord_make(); __atomic_fetch_add(&g_pool_gen, 1, __ATOMIC_RELEASE);
+         pthread_rwlock_unlock(&g_pool_mu);
++#if !defined(DM_LINUX_DESKTOP)
+         if (p.zero_copy) pool_copy_back(&p);
+-        vk_defer_free_buffer(p.buf, p.mem);   // the AHardwareBuffer goes with the imported memory's last reference
++#endif
++        vk_defer_free_buffer(p.buf, p.mem);
++#if !defined(DM_LINUX_DESKTOP)
+         if (p.ahb) AHardwareBuffer_release(p.ahb);
++#endif
+     }
+ }
+ vkpool_t *vk_pool_of(uint64_t addr, uint64_t len) {
+diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
+index 816c47854db22f576bf2a0378fede8a452c3754b..b5f49b12760aeb548724f9f51607618cb58680c9 100644
+--- a/nxnative/dm/android/gfx_vk_present.c
++++ b/nxnative/dm/android/gfx_vk_present.c
+@@ -3,7 +3,14 @@
+ // presented with FIFO (vsync) pacing. Headless (dmhost from adb shell): frames are counted, and DM_VK_SHOT=n1,n2,... writes those presented frames as PPM files to
+ // DM_VK_SHOT_DIR (default DM_ROOT), which is how a run without a screen is checked.
+ #include "gfx_vk.h"
++#if defined(DM_LINUX_DESKTOP)
++#include "window_sdl.h"
++#include <SDL_vulkan.h>
++typedef SDL_Window present_window;
++#else
+ #include <android/native_window.h>
++typedef ANativeWindow present_window;
++#endif
+ #include <string.h>
+ #include <math.h>
+ #include <time.h>
+@@ -12,7 +19,11 @@
+ #include "overlay_vert.spv.h"
+ #include "overlay_frag.spv.h"
+
+-__attribute__((weak)) ANativeWindow *dm_front_window(void) { return NULL; }
++#if defined(DM_LINUX_DESKTOP)
++present_window *dm_front_window(void);
++#else
++__attribute__((weak)) present_window *dm_front_window(void) { return NULL; }
++#endif
+ static uint64_t g_presents;
+ // Vulkan present IDs include overlay redraws; only the game's tickets have a time for the NVN frame statistics.
+ enum { PRES_TIMES = 64 };
+@@ -53,7 +64,7 @@ static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkImage g_simg[
+ // decodes and encodes them again. UNORM games keep the UNORM swapchain. The overlay drawn after the blit is encoded too in an sRGB swapchain, so it shows a little lighter there
+ static VkFormat g_want = VK_FORMAT_R8G8B8A8_UNORM;
+ static VkSemaphore g_acq[8], g_done_sem[8]; static VkFence g_pfence[8]; static VkCommandPool g_ppool; static VkCommandBuffer g_pcb[8]; static uint32_t g_pi;
+-static ANativeWindow *g_win;
++static present_window *g_win;
+ static VkImageView g_sview[8];
+ // Where the game's picture lies in the window (fractions: x, y, width, height; aspect kept, black borders around it), for the front end's touch points, which hle_touch.c
+ // takes relative to the picture: normalized by the whole window, a tap in Unpacking's 3040x1904 window (97 px borders) was off by up to 5% of the height
+@@ -82,19 +93,35 @@ static void swap_destroy(void) {
+     if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
+ }
+ static int swap_make(void) {
+-    ANativeWindow *w = dm_front_window();
++    present_window *w = dm_front_window();
+     if (w != g_win) { swap_destroy(); g_win = w; }
+     if (!w) return 0;
+     if (g_swap) return 1;
++#if defined(DM_LINUX_DESKTOP)
++    g_surf = linux_window_surface(V.inst);
++    if (!g_surf) return 0;
++#else
+     VkAndroidSurfaceCreateInfoKHR si = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, NULL, 0, w};
+     if (vkCreateAndroidSurfaceKHR(V.inst, &si, NULL, &g_surf)) return 0;
++#endif
+     VkSurfaceCapabilitiesKHR caps; vkGetPhysicalDeviceSurfaceCapabilitiesKHR(V.pd, g_surf, &caps);
+     uint32_t nf = 0; vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, NULL); VkSurfaceFormatKHR sf[32]; if (nf > 32) nf = 32; vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, sf);
+     g_sfmt = sf[0].format; for (uint32_t i = 0; i < nf; i++) if (sf[i].format == VK_FORMAT_R8G8B8A8_UNORM) g_sfmt = sf[i].format;
+     for (uint32_t i = 0; i < nf; i++) if (sf[i].format == g_want) g_sfmt = g_want;   // the window texture's sRGB-ness (g_want), so the blit copies its bytes as they are
+     if (g_sfmt != g_want) VKRED_ONCE(95, "the surface offers no format %d for the window texture: its picture is %s", g_want, g_want == VK_FORMAT_R8G8B8A8_SRGB ? "darker" : "lighter");
++#if defined(DM_LINUX_DESKTOP)
++    int drawable_width, drawable_height;
++    SDL_Vulkan_GetDrawableSize(w, &drawable_width, &drawable_height);
++    g_sext = caps.currentExtent;
++    if (g_sext.width == UINT32_MAX) {
++        g_sext.width = (uint32_t)drawable_width;
++        g_sext.height = (uint32_t)drawable_height;
++    }
++    if (!g_sext.width || !g_sext.height) { swap_destroy(); return 0; }
++#else
+     g_sext = (VkExtent2D){(uint32_t)ANativeWindow_getWidth(w), (uint32_t)ANativeWindow_getHeight(w)};   // the window as it is now; Android's compositor rotates (identity transform)
+     if (!g_sext.width || !g_sext.height) g_sext = caps.currentExtent;
++#endif
+     uint32_t n = caps.minImageCount < 3 ? 3 : caps.minImageCount; if (caps.maxImageCount && n > caps.maxImageCount) n = caps.maxImageCount;
+     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, NULL, 0, g_surf, n, g_sfmt, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, g_sext, 1,
+         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+@@ -845,15 +872,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+     pthread_mutex_unlock(&g_pq_mu);
+     return n;
+ }
++#if !defined(DM_LINUX_DESKTOP)
+ void dm_perf_frame(double period); void dm_perf_window(ANativeWindow *w, double fps); void dm_perf_frame_cost(int64_t replay_ns, int64_t gpu_ns);   // perf_android.c
++#endif
+ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
+     vk_init();
++#if !defined(DM_LINUX_DESKTOP)
+     { uint64_t vk_replay_ns(void); double vk_gpu_ms_recent(void);   // what else the frame costs: its replay and its GPU time
+       static uint64_t last_exec; uint64_t ex = vk_replay_ns(), rp = ex - last_exec; last_exec = ex; double g = vk_gpu_ms_recent(); int64_t gn = g > 0 ? (int64_t)(g * 1e6) : 0;
+       dm_perf_frame_cost((int64_t)rp, gn); }
+     dm_perf_frame(period);   // paced to the game's frame period, and its work time reported to ADPF
+     static ANativeWindow *rate_win; static double rate_period;
+     if (g_win && (g_win != rate_win || period != rate_period)) { rate_win = g_win; rate_period = period; dm_perf_window(g_win, period > 0 ? 1.0 / period : 60); }
++#endif
+     uint64_t n = ++g_presents;
+     // without display times (no VK_GOOGLE_display_timing, no window, or none came back) the hand-over time stands in, as before: the governor's late check needs readings
+     { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded); struct timespec ts; if (!disp) clock_gettime(CLOCK_MONOTONIC, &ts);
+diff --git a/nxnative/dm/host/hle_audio.c b/nxnative/dm/host/hle_audio.c
+index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..7565d8616cc404d95b091c54febd85c46ce637bf 100644
+--- a/nxnative/dm/host/hle_audio.c
++++ b/nxnative/dm/host/hle_audio.c
+@@ -228,13 +228,13 @@ static void backend_stop(aout *a) {
+     if (a->backend == BK_AU) { AudioOutputUnitStop(a->au); a->backend = BK_NONE; }
+     else if (a->backend == BK_NULL) null_stop(a);
+ }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(DM_LINUX_DESKTOP)
+ #define DM_AUDIO_DEFAULT 1   // the Android app plays through AAudio (android/compat/audiotoolbox_aaudio.c) like the iOS app through RemoteIO
+ #else
+ #define DM_AUDIO_DEFAULT TARGET_OS_IPHONE
+ #endif
+ static int real_audio(void) {
+-#if defined(DM_LINUX)
++#if defined(DM_LINUX) && !defined(DM_LINUX_DESKTOP)
+     return 0;
+ #else
+     const char *e = getenv("DM_AUDIO");
+diff --git a/nxnative/dm/linux/audio_sdl.c b/nxnative/dm/linux/audio_sdl.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed1b2db22c45199282ba3a019c366a5888b47237
+--- /dev/null
++++ b/nxnative/dm/linux/audio_sdl.c
+@@ -0,0 +1,102 @@
++#include <AudioToolbox/AudioToolbox.h>
++#include <SDL.h>
++#include <stdlib.h>
++#include <string.h>
++
++struct dm_audio_unit {
++    SDL_AudioDeviceID device;
++    AudioStreamBasicDescription format;
++    AURenderCallbackStruct callback;
++};
++
++AudioComponent AudioComponentFindNext(AudioComponent after, const AudioComponentDescription *description) {
++    static char output_component;
++    if (after || description->componentType != kAudioUnitType_Output) return NULL;
++    return (AudioComponent)&output_component;
++}
++
++OSStatus AudioComponentInstanceNew(AudioComponent component, AudioComponentInstance *unit) {
++    if (!component) return kAudio_UnimplementedError;
++    *unit = calloc(1, sizeof **unit);
++    return *unit ? noErr : kAudio_UnimplementedError;
++}
++
++OSStatus AudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope,
++                              AudioUnitElement element, const void *data, UInt32 size) {
++    (void)scope; (void)element;
++    if (unit->device) return kAudio_UnimplementedError;
++    if (id == kAudioUnitProperty_StreamFormat && size == sizeof unit->format)
++        memcpy(&unit->format, data, size);
++    else if (id == kAudioUnitProperty_SetRenderCallback && size == sizeof unit->callback)
++        memcpy(&unit->callback, data, size);
++    else return kAudio_UnimplementedError;
++    return noErr;
++}
++
++static void render(void *context, Uint8 *output, int bytes) {
++    AudioUnit unit = context;
++    AudioUnitRenderActionFlags flags = 0;
++    AudioTimeStamp timestamp = {0};
++    AudioBufferList buffers = {1, {{unit->format.mChannelsPerFrame, (UInt32)bytes, output}}};
++    memset(output, 0, (size_t)bytes);
++    unit->callback.inputProc(unit->callback.inputProcRefCon, &flags, &timestamp, 0,
++                             (UInt32)bytes / unit->format.mBytesPerFrame, &buffers);
++}
++
++OSStatus AudioUnitInitialize(AudioUnit unit) {
++    const AudioStreamBasicDescription *format = &unit->format;
++    if (!unit->callback.inputProc || !format->mBytesPerFrame ||
++        format->mFormatID != kAudioFormatLinearPCM ||
++        format->mChannelsPerFrame < 1 || format->mChannelsPerFrame > 8 ||
++        format->mSampleRate < 8000 || format->mSampleRate > 192000)
++        return kAudioUnitErr_FormatNotSupported;
++    SDL_AudioFormat sample_format;
++    if (format->mBitsPerChannel == 16 && (format->mFormatFlags & kAudioFormatFlagIsSignedInteger))
++        sample_format = AUDIO_S16SYS;
++    else if (format->mBitsPerChannel == 32 && (format->mFormatFlags & kAudioFormatFlagIsFloat))
++        sample_format = AUDIO_F32SYS;
++    else return kAudioUnitErr_FormatNotSupported;
++    if (format->mBytesPerFrame != (format->mBitsPerChannel / 8) * format->mChannelsPerFrame)
++        return kAudioUnitErr_FormatNotSupported;
++    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) return kAudio_UnimplementedError;
++    SDL_AudioSpec desired = {
++        .freq = (int)format->mSampleRate,
++        .format = sample_format,
++        .channels = (Uint8)format->mChannelsPerFrame,
++        .samples = 512,
++        .callback = render,
++        .userdata = unit,
++    };
++    unit->device = SDL_OpenAudioDevice(NULL, 0, &desired, NULL, 0);
++    if (!unit->device) {
++        SDL_QuitSubSystem(SDL_INIT_AUDIO);
++        return kAudio_UnimplementedError;
++    }
++    return noErr;
++}
++
++OSStatus AudioOutputUnitStart(AudioUnit unit) {
++    if (!unit->device) return kAudio_UnimplementedError;
++    SDL_PauseAudioDevice(unit->device, 0);
++    return noErr;
++}
++
++OSStatus AudioOutputUnitStop(AudioUnit unit) {
++    if (unit->device) SDL_PauseAudioDevice(unit->device, 1);
++    return noErr;
++}
++
++OSStatus AudioUnitUninitialize(AudioUnit unit) {
++    if (unit->device) {
++        SDL_CloseAudioDevice(unit->device);
++        unit->device = 0;
++        SDL_QuitSubSystem(SDL_INIT_AUDIO);
++    }
++    return noErr;
++}
++
++OSStatus AudioComponentInstanceDispose(AudioComponentInstance unit) {
++    if (unit) AudioUnitUninitialize(unit);
++    free(unit);
++    return noErr;
++}
+diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..f36378a3435af17facf43f888e85ab1f3a5b48b6
+--- /dev/null
++++ b/nxnative/dm/linux/front_sdl.c
+@@ -0,0 +1,135 @@
++#include <SDL.h>
++#include <SDL_vulkan.h>
++#include <stdatomic.h>
++#include "dm.h"
++#include "dm_input.h"
++#include "front.h"
++#include "gfx_vk.h"
++#include "window_sdl.h"
++#include "overlay_layout.h"
++
++static SDL_Window *window;
++static VkSurfaceKHR first_surface;
++static const char **instance_extensions;
++static unsigned extension_count;
++static atomic_int guest_done;
++static SDL_GameController *controller;
++
++const char **linux_window_extensions(unsigned *count) {
++    *count = extension_count;
++    return instance_extensions;
++}
++
++VkSurfaceKHR linux_window_surface(VkInstance instance) {
++    if (first_surface) {
++        VkSurfaceKHR surface = first_surface;
++        first_surface = VK_NULL_HANDLE;
++        return surface;
++    }
++    VkSurfaceKHR surface = VK_NULL_HANDLE;
++    if (!SDL_Vulkan_CreateSurface(window, instance, &surface))
++        LOG("SDL Vulkan surface: %s", SDL_GetError());
++    return surface;
++}
++
++VkSurfaceKHR linux_probe_surface(VkInstance instance) {
++    VkSurfaceKHR surface = linux_window_surface(instance);
++    first_surface = surface;
++    return surface;
++}
++
++SDL_Window *dm_front_window(void) { return window; }
++int front_screen_max_fps(void) { return 0; }
++
++int front_text_input(const char *title, const char *subtitle, const char *guide,
++                     const char *initial, int max_chars, char *output, int capacity) {
++    (void)title; (void)subtitle; (void)guide; (void)initial;
++    (void)max_chars; (void)output; (void)capacity;
++    return -1;
++}
++
++const ov_theme *dm_overlay_theme(int layout) { (void)layout; return NULL; }
++void dm_overlay_theme_done(const ov_theme *theme) { (void)theme; }
++
++static void choose_controller(void) {
++    if (controller && SDL_GameControllerGetAttached(controller)) return;
++    if (controller) SDL_GameControllerClose(controller);
++    controller = NULL;
++    for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
++        if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
++}
++
++static void read_input(void) {
++    static const struct { SDL_Scancode key; uint64_t button; } key_map[] = {
++        {SDL_SCANCODE_LEFT, DM_BTN_LEFT}, {SDL_SCANCODE_RIGHT, DM_BTN_RIGHT},
++        {SDL_SCANCODE_UP, DM_BTN_UP}, {SDL_SCANCODE_DOWN, DM_BTN_DOWN},
++        {SDL_SCANCODE_X, DM_BTN_A}, {SDL_SCANCODE_Z, DM_BTN_B},
++        {SDL_SCANCODE_S, DM_BTN_X}, {SDL_SCANCODE_A, DM_BTN_Y},
++        {SDL_SCANCODE_Q, DM_BTN_L}, {SDL_SCANCODE_W, DM_BTN_R},
++        {SDL_SCANCODE_RETURN, DM_BTN_PLUS}, {SDL_SCANCODE_RSHIFT, DM_BTN_MINUS},
++    };
++    static const struct { SDL_GameControllerButton key; uint64_t button; } pad_map[] = {
++        {SDL_CONTROLLER_BUTTON_A, DM_BTN_B}, {SDL_CONTROLLER_BUTTON_B, DM_BTN_A},
++        {SDL_CONTROLLER_BUTTON_X, DM_BTN_Y}, {SDL_CONTROLLER_BUTTON_Y, DM_BTN_X},
++        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, DM_BTN_L}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, DM_BTN_R},
++        {SDL_CONTROLLER_BUTTON_LEFTSTICK, DM_BTN_LS}, {SDL_CONTROLLER_BUTTON_RIGHTSTICK, DM_BTN_RS},
++        {SDL_CONTROLLER_BUTTON_START, DM_BTN_PLUS}, {SDL_CONTROLLER_BUTTON_BACK, DM_BTN_MINUS},
++        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, DM_BTN_LEFT}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, DM_BTN_RIGHT},
++        {SDL_CONTROLLER_BUTTON_DPAD_UP, DM_BTN_UP}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, DM_BTN_DOWN},
++    };
++    uint64_t bits = 0;
++    const Uint8 *keys = SDL_GetKeyboardState(NULL);
++    if (SDL_GetKeyboardFocus() == window)
++        for (unsigned i = 0; i < sizeof key_map / sizeof *key_map; ++i)
++            if (keys[key_map[i].key]) bits |= key_map[i].button;
++    dm_input_set(bits, 0, 0, 0, 0);
++    if (!controller) {
++        dm_pad_set(0, 0, 0, 0, 0);
++        return;
++    }
++    bits = 0;
++    for (unsigned i = 0; i < sizeof pad_map / sizeof *pad_map; ++i)
++        if (SDL_GameControllerGetButton(controller, pad_map[i].key)) bits |= pad_map[i].button;
++    if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384) bits |= DM_BTN_ZL;
++    if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16384) bits |= DM_BTN_ZR;
++    dm_pad_set(bits, SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX),
++               -SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY),
++               SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX),
++               -SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY));
++}
++
++static void *run_guest(void *argument) {
++    void (*guest)(void) = *(void (**)(void))argument;
++    guest();
++    atomic_store(&guest_done, 1);
++    return NULL;
++}
++
++void front_run(void (*guest)(void)) {
++    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0)
++        die("SDL initialization: %s", SDL_GetError());
++    window = SDL_CreateWindow(DM_GAME_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
++                              1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI);
++    if (!window) die("SDL window: %s", SDL_GetError());
++    if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, NULL))
++        die("SDL Vulkan extensions: %s", SDL_GetError());
++    instance_extensions = calloc(extension_count, sizeof *instance_extensions);
++    if (!instance_extensions || !SDL_Vulkan_GetInstanceExtensions(window, &extension_count, instance_extensions))
++        die("SDL Vulkan extensions: %s", SDL_GetError());
++    vk_init();
++    choose_controller();
++    pthread_t thread;
++    if (pthread_create(&thread, NULL, run_guest, &guest))
++        die("cannot start guest thread");
++    while (!atomic_load(&guest_done)) {
++        SDL_Event event;
++        while (SDL_PollEvent(&event)) {
++            if (event.type == SDL_QUIT) exit(0);
++            if (event.type == SDL_CONTROLLERDEVICEADDED || event.type == SDL_CONTROLLERDEVICEREMOVED)
++                choose_controller();
++        }
++        read_input();
++        SDL_Delay(5);
++    }
++    pthread_join(thread, NULL);
++}
+diff --git a/nxnative/dm/linux/media_headless.c b/nxnative/dm/linux/media_headless.c
+index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c49d6c505 100644
+--- a/nxnative/dm/linux/media_headless.c
++++ b/nxnative/dm/linux/media_headless.c
+@@ -1,6 +1,7 @@
+ #include <AudioToolbox/AudioToolbox.h>
+ #include "hle_movie_avc.h"
+
++#if !defined(DM_LINUX_DESKTOP)
+ /* The diagnostic host uses the shared silent PCM sink. No device or codec is opened. */
+ AudioComponent AudioComponentFindNext(AudioComponent after, const AudioComponentDescription *description) {
+     (void)after; (void)description;
+@@ -25,6 +26,8 @@ OSStatus AudioOutputUnitStart(AudioUnit unit) { (void)unit; return kAudio_Unimpl
+ OSStatus AudioOutputUnitStop(AudioUnit unit) { (void)unit; return noErr; }
+ OSStatus AudioComponentInstanceDispose(AudioComponentInstance unit) { (void)unit; return noErr; }
+
++#endif
++
+ OSStatus AudioConverterNew(const AudioStreamBasicDescription *input, const AudioStreamBasicDescription *output,
+                            AudioConverterRef *converter) {
+     (void)input; (void)output;
+diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..04a1c6cd74be9ddb465baab97fa2866a767621e4
+--- /dev/null
++++ b/nxnative/dm/linux/window_sdl.h
+@@ -0,0 +1,7 @@
++#pragma once
++
++#include <vulkan/vulkan.h>
++
++const char **linux_window_extensions(unsigned *count);
++VkSurfaceKHR linux_window_surface(VkInstance instance);
++VkSurfaceKHR linux_probe_surface(VkInstance instance);

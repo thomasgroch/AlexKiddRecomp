@@ -4,12 +4,14 @@ on:
     paths:
       - .github/workflows/linux-host.yml
       - patches/linux-arm64-headless.patch
+      - patches/linux-arm64-desktop.patch
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
   pull_request:
     paths:
       - .github/workflows/linux-host.yml
       - patches/linux-arm64-headless.patch
+      - patches/linux-arm64-desktop.patch
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
   workflow_dispatch:
@@ -48,4 +50,24 @@ jobs:
         with:
           name: linux-arm64-headless
           path: dist/alex-kidd-linux-arm64-headless.tar.gz
+          if-no-files-found: error
+      - name: Instalar dependências SDL2 e Vulkan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev glslc
+      - name: Compilar runtime gráfico Linux ARM64
+        run: |
+          git -C nx2android apply ../patches/linux-arm64-desktop.patch
+          python3 tools/build-linux-host.py nx2android --desktop --out build/linux-arm64-desktop
+          build/linux-arm64-desktop/dmhost --help
+      - name: Preparar artefato Linux com SDL2
+        run: |
+          mkdir -p dist/linux-arm64-desktop
+          cp build/linux-arm64-desktop/dmhost docs/linux-arm64.md dist/linux-arm64-desktop/
+          cp dist/linux-arm64-headless/LICENSE-* dist/linux-arm64-desktop/
+          tar -czf dist/alex-kidd-linux-arm64-desktop.tar.gz -C dist linux-arm64-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-desktop
+          path: dist/alex-kidd-linux-arm64-desktop.tar.gz
           if-no-files-found: error
