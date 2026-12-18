@@ -1,9 +1,13 @@
-# Alex Kidd in Miracle World DX no Android (nx2android)
+# Alex Kidd Recomp
 
 Port experimental de **Alex Kidd in Miracle World DX** (Switch) para Android,
 feito com o [nx2android](https://github.com/shirai91/nx2android) —
 recompilação estática do jogo para rodar nativamente no celular, sem
 emulador.
+
+Fork mantido por **Thomas Dev** ([thomasdev.xyz](https://thomasdev.xyz/)).
+O port original, o patch Hide/Show e as capturas são de
+[CowKillers](https://github.com/CowKillers/alex-kidd-in-miracle-world-dx-nx2android).
 
 > **Alpha01 — experimental.** O projeto está em fase de desenvolvimento.
 > As capturas abaixo provam que o jogo **abre, chega ao menu principal e
@@ -13,7 +17,7 @@ emulador.
 > ter shaders faltando, texturas faltando, loadings presos ou crashes
 > ainda não vistos. Baixe sabendo que é um alpha, não uma versão final.
 
-## Download
+## Download do APK original
 
 📦 **[Release launcher-0.2](https://github.com/CowKillers/alex-kidd-in-miracle-world-dx-nx2android/releases/tag/launcher-0.2)**
 — arquivo `AlexKiddInMiracleWorldDx-launcher-v18.apk` (7,9 MB, pacote
@@ -178,6 +182,7 @@ alpha01 e alpha02 não está aqui.
 ```sh
 git clone https://github.com/shirai91/nx2android
 cd nx2android
+git checkout ba7499a
 ```
 
 Confirme que está em `ba7499a` (v0.2.0) antes de continuar.
@@ -186,7 +191,7 @@ Confirme que está em `ba7499a` (v0.2.0) antes de continuar.
 
 ```sh
 # copie patches/hide.patch deste repositório para dentro do clone e aplique:
-cp /caminho/para/alex-kidd-in-miracle-world-dx-nx2android/patches/hide.patch .
+cp /caminho/para/AlexKiddRecomp/patches/hide.patch .
 git apply hide.patch
 git status --porcelain
 ```
@@ -208,8 +213,13 @@ e o porter gera um perfil provisório a partir do survey do seu NSP.
 
 ```sh
 # a partir da raiz do clone do nx2android:
-python3 -m porter port <pasta-do-seu-jogo> --experimental
+python3 -m porter port <pasta-do-seu-jogo> --experimental \
+  --package xyz.thomasdev.alexkiddrecomp
 ```
+
+O APK gerado para o fork guarda dados e saves em
+`Android/data/xyz.thomasdev.alexkiddrecomp/files/`. Ele instala lado a lado
+com o APK original, que usa `org.nx2a.t010025d01221a000`.
 
 Use a sua própria pasta com o seu NSP e as suas próprias `prod.keys`
 (configuradas com `porter config keys <caminho>`, ou com `-k <caminho>`
@@ -246,7 +256,7 @@ python3 nxnative/dm/android/apk/mkapk.py \
   <pasta-de-saída-do-host>/libdmhost.so \
   AlexKiddInMiracleWorldDx-hide.apk \
   ~/.config/nx2android/signing-key.json \
-  --package org.nx2a.t010025d01221a000 \
+  --package xyz.thomasdev.alexkiddrecomp \
   --label "Alex Kidd in Miracle World DX" \
   --lib dmhost --landscape \
   --version-code 3 --version-name 1.4.0 --release \
@@ -257,8 +267,8 @@ python3 nxnative/dm/android/apk/mkapk.py \
 ```
 
 Regras do versionCode: **tem que ser maior que o do APK já instalado**
-para instalar por cima — a launcher-0.2 é versionCode 20, então o próximo
-build usa 21 ou mais, com o mesmo pacote e a mesma chave de assinatura.
+para atualizar uma instalação do fork, com o mesmo pacote e a mesma
+chave de assinatura.
 Confira no APK final: mesmo pacote, mesma assinatura do APK que já
 estava instalado, e o `libdmhost.so` novo dentro do APK (o `mkapk.py`
 imprime o SHA-256 do signer ao empacotar; com `apksigner verify
@@ -279,7 +289,7 @@ imprime o SHA-256 do signer ao empacotar; com `apksigner verify
   com ele, sabendo que os valores do perfil provisório são palpites
   do survey, não medições de boot.
 - **Debugar:** o log do jogo fica em
-  `Android/data/org.nx2a.t010025d01221a000/files/log.txt` — pegue
+  `Android/data/xyz.thomasdev.alexkiddrecomp/files/log.txt` — pegue
   antes de reabrir o jogo, porque no boot seguinte ele vira
   `log.prev.txt`. Mudança de comportamento sem mudança no log é
   hipótese, não prova.
@@ -324,8 +334,16 @@ próximos passos são publicados primeiro no grupo.
 Cada pessoa precisa do próprio dump do jogo e das próprias chaves. Não
 distribua arquivos do jogo nem chaves.
 
+## CI
+
+O GitHub Actions verifica em cada push e PR se o patch Hide/Show aplica
+na revisão de referência do nx2android. A geração do APK é local e
+usa seu próprio dump e suas chaves.
+
 ## Créditos
 
+- [CowKillers](https://github.com/CowKillers/alex-kidd-in-miracle-world-dx-nx2android) — port original e patch Hide/Show.
+- Thomas Dev — manutenção do fork e CI.
 - [nx2android](https://github.com/shirai91/nx2android) (shirai91) — a base
   de recompilação usada pelo port.
 - Alex Kidd in Miracle World DX © SEGA; desenvolvido por Jankenteam,

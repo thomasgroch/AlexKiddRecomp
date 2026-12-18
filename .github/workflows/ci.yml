@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: shirai91/nx2android
+          ref: ba7499a1256cfc1bce1ddfbb0c00efd5f1893407
+          path: nx2android
+          persist-credentials: false
+      - name: Validar patch Hide/Show
+        working-directory: nx2android
+        run: git apply --check ../patches/hide.patch

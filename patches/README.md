@@ -24,7 +24,7 @@ Na raiz do clone do nx2android (v0.2.0, HEAD `ba7499a`):
 
 ```sh
 # copie hide.patch deste repositório para dentro do clone e aplique:
-cp /caminho/para/alex-kidd-in-miracle-world-dx-nx2android/patches/hide.patch .
+cp /caminho/para/AlexKiddRecomp/patches/hide.patch .
 git apply hide.patch
 git status --porcelain
 ```
