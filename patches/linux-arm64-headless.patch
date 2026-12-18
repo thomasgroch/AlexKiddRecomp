@@ -1,0 +1,246 @@
+diff --git a/nxnative/dm/android/compat/darwin_compat.c b/nxnative/dm/android/compat/darwin_compat.c
+index 6f68a0b4f14b1ca356736edaf464d78a1049e08b..f958f644a7523a0ae5382434dd959bca77cc4e44 100644
+--- a/nxnative/dm/android/compat/darwin_compat.c
++++ b/nxnative/dm/android/compat/darwin_compat.c
+@@ -27,8 +27,19 @@
+ mach_port_t mach_task_self(void) { return getpid(); }
+ mach_port_t mach_thread_self(void) { return gettid(); }
+ kern_return_t mach_port_deallocate(task_t task, mach_port_t name) { (void)task; (void)name; return KERN_SUCCESS; }
++#if defined(DM_LINUX)
++mach_port_t pthread_mach_thread_np(pthread_t thread) {
++    return pthread_equal(thread, pthread_self()) ? gettid() : MACH_PORT_NULL;
++}
++int pthread_threadid_np(pthread_t thread, uint64_t *id) {
++    if (thread && !pthread_equal(thread, pthread_self())) return ENOTSUP;
++    *id = (uint64_t)gettid();
++    return 0;
++}
++#else
+ mach_port_t pthread_mach_thread_np(pthread_t t) { return pthread_gettid_np(t); }
+ int pthread_threadid_np(pthread_t t, uint64_t *id) { *id = (uint64_t)(t ? pthread_gettid_np(t) : gettid()); return 0; }
++#endif
+ int dm_setname_self(const char *name) { char n[16]; snprintf(n, sizeof n, "%s", name); return pthread_setname_np(pthread_self(), n); }
+ static int stack_of(pthread_t t, uint8_t **lo, size_t *size) {
+     pthread_attr_t a; if (pthread_getattr_np(t, &a)) return -1;
+diff --git a/nxnative/dm/android/compat/include/darwin_compat.h b/nxnative/dm/android/compat/include/darwin_compat.h
+index dadc48ecf733c0b0ba62ad30ffa1111d89f5a74d..fd3a7695782a48c4c432bd59b3fe06265ee8ba51 100644
+--- a/nxnative/dm/android/compat/include/darwin_compat.h
++++ b/nxnative/dm/android/compat/include/darwin_compat.h
+@@ -20,7 +20,9 @@ int dm_setname_self(const char *name);
+ void *pthread_get_stackaddr_np(pthread_t t);
+ size_t pthread_get_stacksize_np(pthread_t t);
+ int pthread_threadid_np(pthread_t t, uint64_t *id);
++#if !defined(DM_LINUX)
+ static inline int getdtablesize(void) { return (int)sysconf(_SC_OPEN_MAX); }
++#endif
+ #include <time.h>
+ #ifndef DM_CLOCK_NSEC_NP
+ #define DM_CLOCK_NSEC_NP
+diff --git a/nxnative/dm/host/hle_audio.c b/nxnative/dm/host/hle_audio.c
+index 359d8db514585b0b6438dec747e3c25cf2781fae..905c6aba61c8e8fe0e3ceed052a96602df5e61b1 100644
+--- a/nxnative/dm/host/hle_audio.c
++++ b/nxnative/dm/host/hle_audio.c
+@@ -233,7 +233,14 @@ static void backend_stop(aout *a) {
+ #else
+ #define DM_AUDIO_DEFAULT TARGET_OS_IPHONE
+ #endif
+-static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : DM_AUDIO_DEFAULT; }
++static int real_audio(void) {
++#if defined(DM_LINUX)
++    return 0;
++#else
++    const char *e = getenv("DM_AUDIO");
++    return e ? atoi(e) != 0 : DM_AUDIO_DEFAULT;
++#endif
++}
+ // Start the AudioUnit of an output whose backend is BK_NONE (callers hold g_aos_lock). When the device refuses (the session is held by a call, or is being reset), the silent sink stands in and the watchdog retries
+ static void au_go(aout *a, uint64_t now) {
+     OSStatus st = a->au ? AudioOutputUnitStart(a->au) : -1;
+diff --git a/nxnative/dm/host/loader.c b/nxnative/dm/host/loader.c
+index 0697714597ea4d1b86b23c7f471edc5737cde5e6..3ba993b30fae9c8e95458d39c508943f4b830ce5 100644
+--- a/nxnative/dm/host/loader.c
++++ b/nxnative/dm/host/loader.c
+@@ -43,6 +43,31 @@ static void tsd_check(void) {
+     if (((uint64_t *)(base & ~7ull))[off / 8] != 0x1234) die("TSD layout mismatch");
+     pthread_setspecific(g_key18, 0);
+ }
++#elif defined(DM_LINUX)
++static _Thread_local uint64_t g_linux_slots[4] __attribute__((tls_model("initial-exec")));
++
++void dm_tsd_set(pthread_key_t key, const void *value) {
++    g_linux_slots[key] = (uintptr_t)value;
++}
++
++void *dm_tsd_get(pthread_key_t key) {
++    return (void *)(uintptr_t)g_linux_slots[key];
++}
++
++static void create_keys(void) {
++    g_key18 = 0;
++    g_keytls = 1;
++    g_keytlr = 2;
++    g_keygate = 3;
++}
++
++static void tsd_check(void) {
++    uintptr_t tp = (uintptr_t)__builtin_thread_pointer();
++    uint64_t off = *(uint64_t *)(g_mod[0].base + g_mod[0].key_page_off + g_mod[0].key_idx[KEY_K18] * 8);
++    dm_tsd_set(g_key18, (void *)0x1234);
++    if (*(uint64_t *)(tp + off) != 0x1234) die("Linux guest thread slot layout mismatch");
++    dm_tsd_set(g_key18, NULL);
++}
+ #else
+ // Android: bionic owns tpidr_el0 (its TLS) and 64-bit tasks read 0 from tpidrro_el0. Each thread that runs guest code gets a block of slots whose address
+ // sits in bionic's TLS_SLOT_APP (tpidr_el0[2], reserved for app use); the "keys" are indices 1..4 into it (0 stays unused: the loader takes a 0 key page
+@@ -238,6 +263,8 @@ static void read_layout(module_t *m, const char *dir) {
+     fclose(f);
+ #if defined(__APPLE__)
+     static const char *const want = "apple";
++#elif defined(DM_LINUX)
++    static const char *const want = "linux";
+ #else
+     static const char *const want = "android";
+ #endif
+@@ -276,7 +303,13 @@ static void install_key_page(module_t *m) {
+     if (m->key_page_off + m->key_page_size > m->size) die("%s: key page out of range", m->name);
+     uint64_t *page = (uint64_t *)(m->base + m->key_page_off);
+     memset(page, 0, m->key_page_size);
+-    for (unsigned i = 0; i < KEY_N; i++) page[m->key_idx[i]] = (uint64_t)key_value(i) * 8;
++    for (unsigned i = 0; i < KEY_N; i++) {
++#if defined(DM_LINUX)
++        page[m->key_idx[i]] = (uintptr_t)&g_linux_slots[key_value(i)] - (uintptr_t)__builtin_thread_pointer();
++#else
++        page[m->key_idx[i]] = (uint64_t)key_value(i) * 8;
++#endif
++    }
+     for (int k = 0; k < KEY_N; k++) if (!page[m->key_idx[k]]) die("%s: key page entry %d is 0 (host key not created) -- the game would read TSD slot 0", m->name, k);
+     if (mprotect(m->base + m->key_page_off, m->key_page_size, PROT_READ)) die("%s key page mprotect", m->name);
+     if (m->fps_state_off) install_fps_state(m);
+diff --git a/nxnative/dm/host/main.c b/nxnative/dm/host/main.c
+index 25e87e3b857fcc3c62ed5c1a3ff1183e6b7feab7..030992b09906e7f2f7866462c658305ac2affb21 100644
+--- a/nxnative/dm/host/main.c
++++ b/nxnative/dm/host/main.c
+@@ -122,6 +122,12 @@ void dm_host_preload_start(int argc, char **argv) {
+     if (pthread_create(&g_pre.th, &a, preload_thread, NULL)) die("dm_host_preload_start: cannot start the thread");
+ }
+ int main(int argc, char **argv) {
++#if defined(DM_LINUX)
++    if (argc == 2 && !strcmp(argv[1], "--help")) {
++        puts("usage: dmhost <dir> [mod...] [-- game arguments...]");
++        return 0;
++    }
++#endif
+     if (getenv("DM_PRELOAD")) dm_host_preload_start(argc, argv);   // Exercise the early-start path on Mac (on iOS it is called from the App's main())
+     if (atomic_load(&g_pre.started)) {
+         pthread_join(g_pre.th, NULL);
+diff --git a/nxnative/dm/linux/front_headless.c b/nxnative/dm/linux/front_headless.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..5256098642433e37860f47939ea39c597beb91e9
+--- /dev/null
++++ b/nxnative/dm/linux/front_headless.c
+@@ -0,0 +1,16 @@
++#include "front.h"
++
++void front_run(void (*guest)(void)) {
++    guest();
++}
++
++int front_screen_max_fps(void) {
++    return 0;
++}
++
++int front_text_input(const char *title, const char *subtitle, const char *guide,
++                     const char *initial, int max_chars, char *output, int capacity) {
++    (void)title; (void)subtitle; (void)guide; (void)initial;
++    (void)max_chars; (void)output; (void)capacity;
++    return -1;
++}
+diff --git a/nxnative/dm/linux/media_headless.c b/nxnative/dm/linux/media_headless.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd45952dbf99df585cbd7ec2dab6173126bfc2be
+--- /dev/null
++++ b/nxnative/dm/linux/media_headless.c
+@@ -0,0 +1,65 @@
++#include <AudioToolbox/AudioToolbox.h>
++#include "hle_movie_avc.h"
++
++/* The diagnostic host uses the shared silent PCM sink. No device or codec is opened. */
++AudioComponent AudioComponentFindNext(AudioComponent after, const AudioComponentDescription *description) {
++    (void)after; (void)description;
++    return NULL;
++}
++
++OSStatus AudioComponentInstanceNew(AudioComponent component, AudioComponentInstance *unit) {
++    (void)component;
++    *unit = NULL;
++    return kAudio_UnimplementedError;
++}
++
++OSStatus AudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope,
++                              AudioUnitElement element, const void *data, UInt32 size) {
++    (void)unit; (void)id; (void)scope; (void)element; (void)data; (void)size;
++    return kAudio_UnimplementedError;
++}
++
++OSStatus AudioUnitInitialize(AudioUnit unit) { (void)unit; return kAudio_UnimplementedError; }
++OSStatus AudioUnitUninitialize(AudioUnit unit) { (void)unit; return noErr; }
++OSStatus AudioOutputUnitStart(AudioUnit unit) { (void)unit; return kAudio_UnimplementedError; }
++OSStatus AudioOutputUnitStop(AudioUnit unit) { (void)unit; return noErr; }
++OSStatus AudioComponentInstanceDispose(AudioComponentInstance unit) { (void)unit; return noErr; }
++
++OSStatus AudioConverterNew(const AudioStreamBasicDescription *input, const AudioStreamBasicDescription *output,
++                           AudioConverterRef *converter) {
++    (void)input; (void)output;
++    *converter = NULL;
++    return kAudio_UnimplementedError;
++}
++
++OSStatus AudioConverterSetProperty(AudioConverterRef converter, AudioConverterPropertyID id,
++                                   UInt32 size, const void *data) {
++    (void)converter; (void)id; (void)size; (void)data;
++    return kAudio_UnimplementedError;
++}
++
++OSStatus AudioConverterFillComplexBuffer(AudioConverterRef converter, AudioConverterComplexInputDataProc read_input,
++                                         void *context, UInt32 *packets, AudioBufferList *output,
++                                         AudioStreamPacketDescription *description) {
++    (void)converter; (void)read_input; (void)context; (void)output; (void)description;
++    *packets = 0;
++    return kAudio_UnimplementedError;
++}
++
++OSStatus AudioConverterDispose(AudioConverterRef converter) { (void)converter; return noErr; }
++
++mavc *mavc_new(void) { return NULL; }
++void mavc_free(mavc *decoder) { (void)decoder; }
++void mavc_param_sets(mavc *decoder, const uint8_t *data, size_t size) { (void)decoder; (void)data; (void)size; }
++void mavc_avcc(mavc *decoder, const uint8_t *data, size_t size) { (void)decoder; (void)data; (void)size; }
++int mavc_decode(mavc *decoder, const uint8_t *data, int size, int64_t timestamp) {
++    (void)decoder; (void)data; (void)size; (void)timestamp;
++    return -1;
++}
++int mavc_take(mavc *decoder, int flush, uint8_t *pixels, int width, int height, int64_t *timestamp) {
++    (void)decoder; (void)flush; (void)pixels; (void)width; (void)height; (void)timestamp;
++    return 0;
++}
++int mavc_queued(const mavc *decoder) { (void)decoder; return 0; }
++void mavc_set_rgba(mavc *decoder) { (void)decoder; }
++void mavc_drop(mavc *decoder) { (void)decoder; }
+diff --git a/nxnative/dm/tools/patch_nso.py b/nxnative/dm/tools/patch_nso.py
+index 9444e6d8e36bb2739d652c484affb434c9ba4f4e..1e51c30d83f23900eef8961708e4d6212183d98a 100644
+--- a/nxnative/dm/tools/patch_nso.py
++++ b/nxnative/dm/tools/patch_nso.py
+@@ -103,10 +103,11 @@ def emit(w, kind=None):
+
+ # Where a thread's slots are (DM_TARGET). apple: Darwin's TSD, slot = tpidrro_el0 + key number * 8. android: tpidrro_el0 reads 0 for 64-bit Linux tasks and
+ # bionic owns tpidr_el0, so each guest thread's slot block hangs off bionic's TLS_SLOT_APP (tpidr_el0[2], reserved for app use) and the key page holds offsets
+-# into that block (the Android host's dm_tsd_*): one more load per slot access
+-TARGET = os.environ.get('DM_TARGET', 'apple'); assert TARGET in ('apple', 'android'), f'DM_TARGET {TARGET}: apple or android'
++# into that block (the Android host's dm_tsd_*): one more load per slot access. Linux uses direct offsets from TPIDR_EL0 to host static TLS.
++TARGET = os.environ.get('DM_TARGET', 'apple'); assert TARGET in ('apple', 'android', 'linux'), f'DM_TARGET {TARGET}: expected apple, android or linux'
+ def emit_tp(t):
+     if TARGET == 'android': emit(MRS_TPIDR(t)); emit(LDRX(t, t, 2))
++    elif TARGET == 'linux': emit(MRS_TPIDR(t))
+     else: emit(MRS_TPIDRRO(t))
+
+ def emit_key_addr(reg, kind):

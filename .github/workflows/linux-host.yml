@@ -1,0 +1,38 @@
+name: Linux ARM64 runtime
+on:
+  push:
+    paths:
+      - .github/workflows/linux-host.yml
+      - patches/linux-arm64-headless.patch
+      - profiles/010025D01221A000/**
+      - tools/build-linux-host.py
+  pull_request:
+    paths:
+      - .github/workflows/linux-host.yml
+      - patches/linux-arm64-headless.patch
+      - profiles/010025D01221A000/**
+      - tools/build-linux-host.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: shirai91/nx2android
+          ref: ba7499a1256cfc1bce1ddfbb0c00efd5f1893407
+          path: nx2android
+          persist-credentials: false
+      - name: Compilar runtime Linux ARM64
+        run: |
+          git -C nx2android apply ../patches/linux-arm64-headless.patch
+          python3 tools/build-linux-host.py nx2android
+      - name: Verificar inicialização do executável
+        run: |
+          file build/linux-arm64/dmhost
+          build/linux-arm64/dmhost --help | grep -F 'usage: dmhost <dir>'

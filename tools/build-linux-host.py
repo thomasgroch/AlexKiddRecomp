@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Build the Linux arm64 diagnostic host after applying linux-arm64-headless.patch."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("nx2android", type=Path, help="patched nx2android checkout")
+    parser.add_argument("--out", type=Path, default=Path("build/linux-arm64"))
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    args = parser.parse_args()
+    dm = args.nx2android.resolve() / "nxnative/dm"
+    out = args.out.resolve()
+    objects_dir = out / "obj"
+    objects_dir.mkdir(parents=True, exist_ok=True)
+    game = "010025D01221A000"
+    profiles = Path(__file__).resolve().parents[1] / "profiles"
+    env = {**os.environ, "DM_GAMES_DIR": str(profiles), "DM_GAMES_FIRST": "1"}
+    subprocess.run(
+        [sys.executable, dm / "games/game.py", "header", game, out / "game_profile.h"],
+        env=env,
+        check=True,
+    )
+
+    compat = dm / "android/compat"
+    vpx = dm / "third_party/libvpx"
+    vpx_includes = [f"-I{vpx}", f"-I{vpx / 'config'}"]
+    includes = [
+        compat / "include", dm / "host", dm / "gfx/nvn", dm / "gfx/tex",
+        dm / "gfx/nvn/include", dm / "third_party/stb_vorbis", out,
+    ]
+    c_flags = [
+        "-O2", "-D_GNU_SOURCE", "-DDM_LINUX=1", "-ffixed-x18",
+        "-include", "stdbool.h", "-include", "darwin_compat.h",
+        *[f"-I{path}" for path in includes], *vpx_includes,
+    ]
+    cc = shlex.split(os.environ.get("CC", "clang"))
+    sources = [
+        (source, c_flags)
+        for pattern in ("host/*.c", "gfx/*.c", "gfx/nvn/*.c", "gfx/tex/*.c", "linux/*.c")
+        for source in sorted(dm.glob(pattern))
+        if source.name != "hle_movie_avc.c"
+    ]
+    for source in (
+        compat / "darwin_compat.c", compat / "darwin_symbols.c", compat / "sha256.c",
+        dm / "android/gfx_null.c", dm / "android/gfx_common.c",
+    ):
+        sources.append((source, c_flags))
+    sources.extend((source, ["-O2", *vpx_includes]) for source in sorted(vpx.rglob("*.c")))
+    for relpath in ("host/entry.S", "gfx/nvn/nvn_entry.S", "gfx/nvn/nvn_thunks.S"):
+        generated = out / Path(relpath).name
+        subprocess.run(
+            [sys.executable, dm / "android/tools/darwin2elf.py", dm / relpath, generated],
+            check=True,
+        )
+        sources.append((generated, []))
+
+    def compile_source(item):
+        source, flags = item
+        relative = source.relative_to(dm) if source.is_relative_to(dm) else Path(source.name)
+        obj = objects_dir / relative.with_suffix(relative.suffix + ".o")
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([*cc, *flags, "-c", source, "-o", obj], check=True)
+        return obj
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        objects = list(pool.map(compile_source, sources))
+    subprocess.run([*cc, "-o", out / "dmhost", *objects, "-pthread", "-ldl", "-lm"], check=True)
+
+
+if __name__ == "__main__":
+    main()

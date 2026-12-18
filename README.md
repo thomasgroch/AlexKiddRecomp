@@ -355,6 +355,12 @@ informar que o jogador prepara o pacote de dados com o nx2android. O
 fluxo atual oferece o jogo em Android; Windows e macOS podem rodar o
 porter para preparar o APK e os dados do Android.
 
+## Runtime Linux ARM64
+
+O [alvo experimental de diagnóstico](docs/linux-arm64.md) compila o
+runtime Linux ARM64 e roda os módulos do jogo em modo sem janela.
+O código do jogo e a RomFS são preparados localmente com a própria cópia.
+
 ## Créditos
 
 - [CowKillers](https://github.com/CowKillers/alex-kidd-in-miracle-world-dx-nx2android) — port original e patch Hide/Show.
