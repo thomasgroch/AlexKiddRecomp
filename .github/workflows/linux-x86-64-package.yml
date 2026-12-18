@@ -1,0 +1,26 @@
+name: Linux x86-64 package contract
+on:
+  push:
+    paths:
+      - .github/workflows/linux-x86-64-package.yml
+      - packaging/linux-x86-64/**
+      - tools/package-linux-x86-64.py
+      - tools/test-linux-x86-64-package.py
+  pull_request:
+    paths:
+      - .github/workflows/linux-x86-64-package.yml
+      - packaging/linux-x86-64/**
+      - tools/package-linux-x86-64.py
+      - tools/test-linux-x86-64-package.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test archive and save preservation with a synthetic ELF
+        run: python3 tools/test-linux-x86-64-package.py
