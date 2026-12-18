@@ -34,8 +34,9 @@ jobs:
         working-directory: nx2android
         run: git apply ../patches/hide.patch
       - uses: android-actions/setup-android@v3
-      - name: Instalar Android NDK e ferramentas de assinatura
-        run: sdkmanager 'ndk;27.2.12479018' 'build-tools;35.0.0'
+        with:
+          packages: 'ndk;27.2.12479018 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Compilar Android arm64
         working-directory: nx2android
         env:
