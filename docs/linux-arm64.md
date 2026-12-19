@@ -103,5 +103,7 @@ Abra os ajustes durante o jogo com **F1**, **Guide** ou **Start + Select**.
 O menu pausa o jogo e pode ser operado pelas setas, pelo direcional ou
 pelo analógico esquerdo. Use **X/Enter** no teclado ou o botão inferior
 do controle para confirmar. **Esc/Z** ou o botão direito volta ao jogo. Esquerda/direita alteram volume, contador de FPS e
-zona morta. Os ajustes valem durante a sessão. Um controle conectado
-durante o jogo é detectado pela SDL2.
+zona morta. O launcher conserva os ajustes no arquivo `settings.cfg` do diretório de
+dados. O menu inclui tela cheia/janela, seleção do modo de apresentação
+e restauração dos padrões. Um controle conectado durante o jogo é detectado
+pela SDL2.

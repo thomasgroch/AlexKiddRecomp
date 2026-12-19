@@ -359,7 +359,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..5584768f2d85e381604a41b441f9e2a0
              post_op *o = &c->ops[i];
              if (o->kind == 1) { if (o->mode == 1) *o->val += o->v; else *o->val = o->v; continue; }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af610c97c6e2 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..b5acedc866c30bdcc5cabe33b9ca198ae2ec6073 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
 @@ -3,7 +3,14 @@
@@ -399,12 +399,13 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
  static VkImageView g_sview[8];
  // Where the game's picture lies in the window (fractions: x, y, width, height; aspect kept, black borders around it), for the front end's touch points, which hle_touch.c
  // takes relative to the picture: normalized by the whole window, a tap in Unpacking's 3040x1904 window (97 px borders) was off by up to 5% of the height
-@@ -81,26 +92,77 @@ static void swap_destroy(void) {
+@@ -81,26 +92,81 @@ static void swap_destroy(void) {
                    vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; }
      if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
  }
 +#if defined(DM_LINUX_DESKTOP)
 +static int g_present_preference = -1;
++static unsigned g_window_generation;
 +
 +static VkPresentModeKHR linux_present_mode(int preference) {
 +    if (preference == PRESENT_VSYNC) return VK_PRESENT_MODE_FIFO_KHR;
@@ -432,7 +433,9 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
      if (!w) return 0;
 +#if defined(DM_LINUX_DESKTOP)
 +    int preference = linux_present_preference();
-+    if (g_swap && g_present_preference != preference) swap_destroy();
++    unsigned generation = linux_window_generation();
++    if (g_swap && (g_present_preference != preference || g_window_generation != generation))
++        swap_destroy();
 +#endif
      if (g_swap) return 1;
 +#if defined(DM_LINUX_DESKTOP)
@@ -473,13 +476,14 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
      if (r) { VKLOG("[RED] swapchain creation failed: %d", r); swap_destroy(); return 0; }
 +#if defined(DM_LINUX_DESKTOP)
 +    g_present_preference = preference;
++    g_window_generation = generation;
 +    VKLOG("Linux presentation mode: %s", mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" :
 +          mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : "FIFO");
 +#endif
      g_nsimg = 8; vkGetSwapchainImagesKHR(V.dev, g_swap, &g_nsimg, g_simg);
      for (uint32_t i = 0; i < g_nsimg; i++) { VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, g_simg[i], VK_IMAGE_VIEW_TYPE_2D, g_sfmt, {0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
          VKCHK(vkCreateImageView(V.dev, &vi, NULL, &g_sview[i])); }
-@@ -136,6 +198,14 @@ static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler sam
+@@ -136,6 +202,14 @@ static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler sam
  static struct { const ov_theme *t; VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; VkBuffer up; VkDeviceMemory upm; uint32_t upk; int ready; } g_tt[2];   // per layout
  // Without dynamic rendering (a Vulkan 1.1 / 1.2 device, V.has_dynrender) the overlay draws in a render pass object over the swapchain image: one pass for the swapchain's
  // format (load and store, the image already in COLOR_ATTACHMENT_OPTIMAL), and a framebuffer per swapchain image, made again when its view or the extent changes
@@ -494,7 +498,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
  static VkRenderPass ov_rp(void) {
      static VkFormat fmt; if (g_ov.rp && fmt == g_sfmt) return g_ov.rp;
      if (g_ov.rp) { vkDestroyRenderPass(V.dev, g_ov.rp, NULL); g_ov.rp = VK_NULL_HANDLE; }   // the swapchain's format changed (g_want); swap_destroy dropped its framebuffers
-@@ -398,13 +468,45 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
+@@ -398,13 +472,45 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
          if (q->style == OVS_TITLE) cv_rrect(cv, r[0], r[1] + rh - 1, r[0] + rw, r[1] + rh, 0.5f, C_LINE);
      }
  }
@@ -540,7 +544,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
  }
  static void ov_raster(uint8_t *px, uint32_t w, uint32_t h, uint32_t sh) {
      memset(px, 0, (size_t)w * (h + sh) * 4);
-@@ -727,9 +829,10 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
+@@ -727,9 +833,10 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
      vk_img_barrier_all(cb);   // after everything submitted before on this queue
      barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
      VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -552,7 +556,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
      vk_pic_set((float)dx / g_sext.width, (float)dy / g_sext.height, (float)dw / g_sext.width, (float)dh / g_sext.height);
      VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
      if (vk_window_bottom_up()) { b.srcOffsets[0].y = cy + ch; b.srcOffsets[1].y = cy; }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
-@@ -845,15 +948,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+@@ -845,15 +952,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
      pthread_mutex_unlock(&g_pq_mu);
      return n;
  }
@@ -791,10 +795,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..8943708251c000cdf29face984507b5148191dbd
+index 0000000000000000000000000000000000000000..074e1cd10d9c2d33f719418f35472a049be596a0
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,358 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -811,6 +815,7 @@ index 0000000000000000000000000000000000000000..8943708251c000cdf29face984507b51
 +static const char **instance_extensions;
 +static unsigned extension_count;
 +static atomic_int guest_done;
++static atomic_uint window_generation;
 +static SDL_GameController *controller;
 +
 +const char **linux_window_extensions(unsigned *count) {
@@ -907,6 +912,7 @@ index 0000000000000000000000000000000000000000..8943708251c000cdf29face984507b51
 +    else LOG("SDL display mode: %s", SDL_GetError());
 +}
 +
++unsigned linux_window_generation(void) { return atomic_load(&window_generation); }
 +int linux_present_preference(void) { return atomic_load(&present_preference); }
 +int dm_menu_state(void) { return atomic_load(&menu_snapshot); }
 +int dm_overlay_fps(void) { return atomic_load(&show_fps) && dm_menu_state() < 0; }
@@ -1139,6 +1145,10 @@ index 0000000000000000000000000000000000000000..8943708251c000cdf29face984507b51
 +        SDL_Event event;
 +        while (SDL_PollEvent(&event)) {
 +            if (event.type == SDL_QUIT) exit(0);
++            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
++                atomic_fetch_add(&window_generation, 1);
++                dm_overlay_redraw();
++            }
 +            if (event.type == SDL_CONTROLLERDEVICEADDED || event.type == SDL_CONTROLLERDEVICEREMOVED)
 +                choose_controller();
 +        }
@@ -1170,10 +1180,10 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
      (void)input; (void)output;
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..366b21f6f6c8ad704d5799c6909b2209027c9e7d
+index 0000000000000000000000000000000000000000..edef28eafc33d1f2cecb82d4df3aa390bbb1e072
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +#pragma once
 +
 +#include <vulkan/vulkan_core.h>
@@ -1187,3 +1197,4 @@ index 0000000000000000000000000000000000000000..366b21f6f6c8ad704d5799c6909b2209
 +enum { PRESENT_AUTO, PRESENT_LOW_LATENCY, PRESENT_VSYNC, PRESENT_OPTIONS };
 +
 +int linux_present_preference(void);
++unsigned linux_window_generation(void);

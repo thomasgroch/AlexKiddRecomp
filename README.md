@@ -17,6 +17,22 @@ O port original, o patch Hide/Show e as capturas são de
 > ter shaders faltando, texturas faltando, loadings presos ou crashes
 > ainda não vistos. Baixe sabendo que é um alpha, não uma versão final.
 
+## 🎮 Linux x86-64 no RecompLauncher
+
+1. 🎮 Use um dump próprio de **Alex Kidd in Miracle World DX para Nintendo
+   Switch**, com base e atualização **1.1.0 (v65536)**.
+2. 📦 Prepare os dados dessa versão em uma única pasta `Linux-Recomp/` com
+   `RomFS/`, `mods/` para Linux ARM64 e `shaders.dmsv`.
+3. 📂 No RecompLauncher, selecione a pasta **`Linux-Recomp/`**. No Wolf
+   use o caminho dessa pasta acessível dentro da sessão.
+4. ⚙️ O jogo abre em tela cheia. Use **F1**, **Guide** ou **Start + Select**
+   para acessar os ajustes.
+
+Confira a estrutura completa da pasta e os requisitos no
+[guia rápido Linux](packaging/linux-qemu/README.md). Consulte o
+[guia do runtime](docs/linux-arm64.md) para preparar a partir de dados 1.1.0
+já extraídos.
+
 ## Download do APK original
 
 📦 **[Release launcher-0.2](https://github.com/CowKillers/alex-kidd-in-miracle-world-dx-nx2android/releases/tag/launcher-0.2)**

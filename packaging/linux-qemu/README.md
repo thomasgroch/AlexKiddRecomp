@@ -7,22 +7,51 @@ ou XWayland e um driver Vulkan compatível com Venus. A referência testada
 é uma RTX 3060 com o driver NVIDIA. Em sessões PipeWire o pacote usa
 as bibliotecas ARM64 incluídas para enviar áudio ao host.
 
-## Jogar
+## 🎮 Guia rápido
 
-Prepare os dados da sua cópia do jogo **1.1.0 (v65536)**. Use uma pasta
-com `RomFS/`, `mods/` reescritos para Linux ARM64 e `shaders.dmsv`.
-O [guia do runtime](https://github.com/thomasgroch/AlexKiddRecomp/blob/port/linux-arm64-runtime/docs/linux-arm64.md)
-descreve essa preparação. O pacote inclui código e licenças e o jogador
-fornece os dados.
+1. 🎮 Use sua própria cópia de **Alex Kidd in Miracle World DX para Nintendo
+   Switch**, com a atualização **1.1.0 (v65536)**. O NSP do jogo base e o NSP
+   da atualização são as fontes para preparar os dados.
+2. 📦 Separe os dados já extraídos dessa versão. Use **ExeFS** para preparar
+   os módulos Linux ARM64 e reúna estes itens em uma única pasta. Consulte o
+   [guia de preparação](https://github.com/thomasgroch/AlexKiddRecomp/blob/port/linux-arm64-runtime/docs/linux-arm64.md).
 
-No RecompLauncher, selecione essa pasta e pressione **Play**. Para iniciar
-fora do launcher, passe a pasta como primeiro argumento ao AppImage
-ou a `./play.sh` no tarball extraído.
+   ```text
+   Linux-Recomp/
+   ├── RomFS/
+   ├── mods/
+   │   ├── main.patched.bin
+   │   ├── subsdk0.patched.bin
+   │   └── sdk.patched.bin
+   └── shaders.dmsv
+   ```
 
-Abra o menu com F1, Guide ou Start + Select. O menu permite ajustar
-volume, zona morta, contador de FPS e sair. No Big Picture o jogo
-inicia em tela cheia. O SDL2 do host detecta o controle e repassa a entrada
-ao SDL2 dentro do QEMU. `RECOMPLAUNCHER_DATA` guarda saves, cache e logs.
+3. 📂 Quando o RecompLauncher solicitar os dados, selecione a **pasta
+   `Linux-Recomp`**. No Wolf, use o caminho da pasta dentro da sessão.
+   Uma cópia em armazenamento local reduz a espera de leitura em
+   comparação com um volume de rede.
+4. ▶️ Fora do launcher, passe a pasta como primeiro argumento ao AppImage
+   ou a `./play.sh` no tarball extraído. Esses executáveis também aceitam o
+   caminho de `shaders.dmsv` se os diretórios estiverem ao lado dele.
+
+O AppImage fornece o runtime. A pasta preparada contém os dados que você
+fornece ao jogar.
+
+## ⚙️ Ajustes e desempenho
+
+O jogo abre em **tela cheia**. Pressione **F1**, **Guide** ou **Start + Select**
+para alternar tela cheia/janela, modo de apresentação, volume, FPS na tela
+e zona morta. O menu também restaura os padrões e fecha o jogo.
+O direcional navega, **A** confirma e **B** volta. O launcher guarda os
+ajustes junto aos saves.
+
+**Auto** prefere Vulkan mailbox quando o driver oferece esse modo e usa
+VSync como alternativa. **Low latency** pede apresentação imediata (que
+pode causar tearing) e **VSync** mantém FIFO.
+
+A resolução interna do jogo é independente do tamanho da janela.
+A execução de código ARM64 via QEMU continua consumindo CPU e o desempenho
+varia com a cena, driver e sessão gráfica.
 
 ## Dependências e fontes
 
