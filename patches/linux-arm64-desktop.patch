@@ -1,5 +1,5 @@
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
-index 4bdef7a7374095d5cea60b7510be4b9f816593c2..552a94ded88874bd994a94f6a932862012de0efe 100644
+index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d29236eba 100644
 --- a/nxnative/dm/android/gfx_vk.h
 +++ b/nxnative/dm/android/gfx_vk.h
 @@ -4,10 +4,22 @@
@@ -43,17 +43,8 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..552a94ded88874bd994a94f6a9328620
      X(vkCreateQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \
-@@ -58,7 +70,7 @@ uint32_t vk_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryProperty
- void vk_init(void);   // once, from mtl_init or the first use
-
- // ---- memory pools (gfx_vk_core.c): the guest's pool memory is GPU memory (AHardwareBuffer mapped over it) ----
--typedef struct { uint64_t lo, hi; VkBuffer buf; VkDeviceMemory mem; void *ahb; int zero_copy; uint8_t *shadow; uint64_t serial, base, end; int flags, synced; uint64_t stamp, stamp0; const void *span; } vkpool_t;   // serial: unique per pool made (caches of views over a pool's buffer key on it); [base, end): the game's pool, of which [lo, hi) is one chunk (ZC_CHUNK); flags: the NVN pool's (vk_pool_set_flags); synced, stamp, stamp0, span: a copied pool's incremental sync
-+typedef struct { uint64_t lo, hi; VkBuffer buf; VkDeviceMemory mem; void *ahb; int zero_copy; uint8_t *shadow; uint64_t serial, base, end; int flags, synced; uint64_t stamp, stamp0; const void *span; uint8_t *write_streak; } vkpool_t;   // serial: unique per pool made (caches of views over a pool's buffer key on it); [base, end): the game's pool, of which [lo, hi) is one chunk (ZC_CHUNK); flags: the NVN pool's (vk_pool_set_flags); synced, stamp, stamp0, span: a copied pool's incremental sync
- vkpool_t *vk_pool_of(uint64_t addr, uint64_t len);   // the pool containing [addr, addr+len), NULL if none
- int vk_buf_at(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off);   // GPU buffer + offset of a pool address range
- // Pools that could not be made zero-copy keep a GPU copy refreshed before each submission (vk_pools_sync, called from mtl_sub_commit)
 diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
-index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a1917987fe4 100644
+index b12880581798f1f335770376b1d00e0e41e9982d..3b0cd4ca9942ad49eb0150cb45634065dbe17c96 100644
 --- a/nxnative/dm/android/gfx_vk_core.c
 +++ b/nxnative/dm/android/gfx_vk_core.c
 @@ -10,7 +10,12 @@
@@ -223,7 +214,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
      if (zc) {
          static int said; if (!said++) VKLOG("[RED] memory pool %p +%#llx could not be zero-copy (%d): a GPU copy is refreshed before each submission (slow)", mem, (unsigned long long)size, zc);
          VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, POOL_USAGE, VK_SHARING_MODE_EXCLUSIVE};
-@@ -325,9 +379,14 @@ void mtl_pool_del(const void *mem) {
+@@ -325,9 +379,13 @@ void mtl_pool_del(const void *mem) {
          if (i == g_npool) { pthread_rwlock_unlock(&g_pool_mu); return; }
          vkpool_t p = g_pool[i]; g_pool[i] = g_pool[--g_npool]; pool_ord_make(); __atomic_fetch_add(&g_pool_gen, 1, __ATOMIC_RELEASE);
          pthread_rwlock_unlock(&g_pool_mu);
@@ -231,7 +222,6 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
          if (p.zero_copy) pool_copy_back(&p);
 -        vk_defer_free_buffer(p.buf, p.mem);   // the AHardwareBuffer goes with the imported memory's last reference
 +#endif
-+        free(p.write_streak);
 +        vk_defer_free_buffer(p.buf, p.mem);
 +#if !defined(DM_LINUX_DESKTOP)
          if (p.ahb) AHardwareBuffer_release(p.ahb);
@@ -239,7 +229,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
      }
  }
  vkpool_t *vk_pool_of(uint64_t addr, uint64_t len) {
-@@ -367,27 +426,86 @@ void vk_pool_set_flags(const void *mem, int flags) {
+@@ -367,6 +425,35 @@ void vk_pool_set_flags(const void *mem, int flags) {
      for (int i = 0; i < g_npool; i++) if (g_pool[i].base == (uint64_t)(uintptr_t)mem) g_pool[i].flags = flags;   // (every chunk of it)
      pthread_rwlock_unlock(&g_pool_mu);
  }
@@ -275,34 +265,12 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
  static uint64_t g_sync_bytes, g_sync_full;   // copied pools: bytes copied by the incremental sync, full copies
  // Copied pools: the guest's bytes into the GPU copy. The first sync copies the whole pool; later ones copy only the 64 KB blocks with pages the CPU wrote since the last
  // sync (nvn_dirty's write-protect tracking: a block is protected again before it is copied, so a write during the copy is caught by the next sync). An 860 MB
- // pool copied whole at every submission (Unicorn Overlord on a Legion Y700 2023) ran at a few frames a second
- void vk_pools_sync(VkCommandBuffer cb) {
-     (void)cb;
--    enum { BLK = 64 << 10 };
-+    enum { BLK = 64 << 10, HOT = 4, HOT_LIMIT = 64 };
-+#if defined(DM_LINUX_DESKTOP)
-+    static int adaptive = -1;
-+    if (adaptive < 0) {
-+        const char *setting = getenv("DM_VK_ADAPTIVE_COPY");
-+        adaptive = setting && !strcmp(setting, "1");
-+        VKLOG("QEMU adaptive buffer copies: %s", adaptive ? "on" : "off");
-+    }
-+#endif
-     pthread_rwlock_rdlock(&g_pool_mu);
+@@ -378,16 +465,18 @@ void vk_pools_sync(VkCommandBuffer cb) {
      for (int i = 0; i < g_npool; i++) {
          vkpool_t *p = &g_pool[i]; if (!p->shadow) continue;
          uint8_t *lo = (uint8_t *)(uintptr_t)p->lo; uint64_t size = p->hi - p->lo, st = nvn_dirty_now();
 -        if (!p->span && (p->span = nvn_dirty_span(lo, size))) p->synced = 0;   // tracked only now (nvnMemoryPoolInitialize registers the range after the pool): copied whole once more, protected
-+        if (!p->span && (p->span = nvn_dirty_span(lo, size))) {
-+            p->synced = 0;
-+#if defined(DM_LINUX_DESKTOP)
-+            // Aligned blocks share no page with a neighboring block or pool.
-+            size_t page = (size_t)sysconf(_SC_PAGESIZE);
-+            if (adaptive && page && BLK % page == 0 &&
-+                (p->lo % page == 0) && (size % page == 0))
-+                p->write_streak = calloc((size + BLK - 1) / BLK, 1);
-+#endif
-+        }   // tracked only now (nvnMemoryPoolInitialize registers the range after the pool): copied whole once more, protected
++        if (!p->span && (p->span = nvn_dirty_span(lo, size))) p->synced = 0;
          if (!p->synced || !p->span) {   // untracked: every sync copies all of it, as before
              if (p->span) nvn_dirty_protect(lo, size);
 -            memcpy(p->shadow, lo, size); g_sync_bytes += size; g_sync_full++; p->synced = 1; p->stamp0 = p->stamp = st; continue; }
@@ -311,27 +279,15 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
          // at its block would otherwise never count (its page is writable from then on, and clean by every later stamp). A dirty block is copied twice
          for (uint64_t off = 0; off < size; off += BLK) {
              uint64_t n = size - off < BLK ? size - off : BLK;
--            if (!nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) continue;
+             if (!nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) continue;
 -            nvn_dirty_protect(lo + off, n); memcpy(p->shadow + off, lo + off, n); g_sync_bytes += n;
-+            uint8_t *streak = p->write_streak ? &p->write_streak[off / BLK] : NULL;
-+            if (streak && *streak >= HOT) {
-+                // Keep heavily rewritten blocks writable for a short period. Copy them
-+                // every submission and rearm protection before the last copy.
-+                if (--*streak == HOT - 1) nvn_dirty_protect(lo + off, n);
-+            } else {
-+                if (!nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) {
-+                    if (streak) *streak = 0;
-+                    continue;
-+                }
-+                if (streak && ++*streak == HOT) *streak = HOT_LIMIT;
-+                else nvn_dirty_protect(lo + off, n);
-+            }
++            nvn_dirty_protect(lo + off, n);
 +            copy_pool(p->shadow + off, lo + off, n);
 +            g_sync_bytes += n;
          }
          p->stamp0 = p->stamp; p->stamp = st;
      }
-@@ -430,12 +548,26 @@ struct vksub {
+@@ -430,12 +519,26 @@ struct vksub {
  };
  enum { GW_SUB = 64 };
  static vksub_t g_slot[NSLOT]; static int g_cur = -1; uint64_t g_cmd_gen;   // g_cmd_gen: main command buffers begun (gfx_vk_exec.c bind cache)
@@ -360,7 +316,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
      pthread_rwlock_unlock(&g_pool_mu);
  }
  static VkCommandBuffer g_slot_main_cb(void) { return g_slot[g_cur].main; }
-@@ -676,13 +808,26 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout l) {
+@@ -676,13 +779,26 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout l) {
  static void post(post_op o) { vksub_t *s = cur(); if (s->npost == s->cappost) { s->cappost = s->cappost ? 2 * s->cappost : 64; s->post = realloc(s->post, s->cappost * sizeof *s->post); } s->post[s->npost++] = o; }
  void mtl_init(void) { vk_init(); }
  static int g_shadow_pools;
@@ -387,7 +343,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
      s->npost = 0; s->up_used = 0; s->ngw = 0;
      VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
      s->main = s->mains[0]; s->nmain_used = 1; s->cb_err = 0; s->up = s->ups[0]; s->nup_used = 1; s->nmain_sent = 0;
-@@ -691,7 +836,25 @@ void mtl_sub_begin(void) {
+@@ -691,7 +807,25 @@ void mtl_sub_begin(void) {
      // parts early; synced at the commit, those parts read the copy as the last submission left it), and only once no earlier submission still reads it
      pthread_rwlock_rdlock(&g_pool_mu); int shadow = 0; for (int i = 0; i < g_npool; i++) shadow |= g_pool[i].shadow != NULL; pthread_rwlock_unlock(&g_pool_mu);
      g_shadow_pools = shadow;
@@ -414,7 +370,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..4800f1785b2614a98d7fa25d19985a19
      if (g_tsq) { vkCmdResetQueryPool(s->main, g_tsq, 2 * (uint32_t)g_cur, 2); vkCmdWriteTimestamp(s->main, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_tsq, 2 * (uint32_t)g_cur); }
      if (g_cq) vkCmdResetQueryPool(s->main, g_cq, (uint32_t)g_cur * CQ, CQ);
      s->ncq = 0;
-@@ -867,16 +1030,29 @@ static void *completion_main(void *a) {
+@@ -867,16 +1001,29 @@ static void *completion_main(void *a) {
          cpend *c = g_ch; pthread_mutex_unlock(&g_cmu);
          if (V.has_timeline) wait_fence(c->fence); else vkWaitForFences(V.dev, 1, &g_fring[c->fence % NFRING], VK_TRUE, UINT64_MAX);
          if (g_shadow_pools && c->rslot >= 0) pools_copy_back(&g_slot[c->rslot]);
