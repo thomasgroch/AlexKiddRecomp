@@ -1,5 +1,5 @@
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
-index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d29236eba 100644
+index 4bdef7a7374095d5cea60b7510be4b9f816593c2..552a94ded88874bd994a94f6a932862012de0efe 100644
 --- a/nxnative/dm/android/gfx_vk.h
 +++ b/nxnative/dm/android/gfx_vk.h
 @@ -4,10 +4,22 @@
@@ -43,8 +43,17 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d
      X(vkCreateQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \
+@@ -58,7 +70,7 @@ uint32_t vk_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryProperty
+ void vk_init(void);   // once, from mtl_init or the first use
+
+ // ---- memory pools (gfx_vk_core.c): the guest's pool memory is GPU memory (AHardwareBuffer mapped over it) ----
+-typedef struct { uint64_t lo, hi; VkBuffer buf; VkDeviceMemory mem; void *ahb; int zero_copy; uint8_t *shadow; uint64_t serial, base, end; int flags, synced; uint64_t stamp, stamp0; const void *span; } vkpool_t;   // serial: unique per pool made (caches of views over a pool's buffer key on it); [base, end): the game's pool, of which [lo, hi) is one chunk (ZC_CHUNK); flags: the NVN pool's (vk_pool_set_flags); synced, stamp, stamp0, span: a copied pool's incremental sync
++typedef struct { uint64_t lo, hi; VkBuffer buf; VkDeviceMemory mem; void *ahb; int zero_copy; uint8_t *shadow; uint64_t serial, base, end; int flags, synced; uint64_t stamp, stamp0; const void *span; uint8_t *write_streak; } vkpool_t;   // serial: unique per pool made (caches of views over a pool's buffer key on it); [base, end): the game's pool, of which [lo, hi) is one chunk (ZC_CHUNK); flags: the NVN pool's (vk_pool_set_flags); synced, stamp, stamp0, span: a copied pool's incremental sync
+ vkpool_t *vk_pool_of(uint64_t addr, uint64_t len);   // the pool containing [addr, addr+len), NULL if none
+ int vk_buf_at(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off);   // GPU buffer + offset of a pool address range
+ // Pools that could not be made zero-copy keep a GPU copy refreshed before each submission (vk_pools_sync, called from mtl_sub_commit)
 diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
-index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222786981bc 100644
+index b12880581798f1f335770376b1d00e0e41e9982d..5584768f2d85e381604a41b441f9e2a0a4494c2d 100644
 --- a/nxnative/dm/android/gfx_vk_core.c
 +++ b/nxnative/dm/android/gfx_vk_core.c
 @@ -10,7 +10,11 @@
@@ -60,7 +69,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222
  #include <errno.h>
  #include <string.h>
 @@ -52,18 +56,33 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL vk_validation_msg(VkDebugUtilsMessageSever
- 
+
  void vk_init(void) {
      static int done; if (done) return; done = 1;
 +#if defined(DM_LINUX_DESKTOP)
@@ -213,7 +222,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222
      if (zc) {
          static int said; if (!said++) VKLOG("[RED] memory pool %p +%#llx could not be zero-copy (%d): a GPU copy is refreshed before each submission (slow)", mem, (unsigned long long)size, zc);
          VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, POOL_USAGE, VK_SHARING_MODE_EXCLUSIVE};
-@@ -325,9 +378,13 @@ void mtl_pool_del(const void *mem) {
+@@ -325,9 +378,14 @@ void mtl_pool_del(const void *mem) {
          if (i == g_npool) { pthread_rwlock_unlock(&g_pool_mu); return; }
          vkpool_t p = g_pool[i]; g_pool[i] = g_pool[--g_npool]; pool_ord_make(); __atomic_fetch_add(&g_pool_gen, 1, __ATOMIC_RELEASE);
          pthread_rwlock_unlock(&g_pool_mu);
@@ -221,6 +230,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222
          if (p.zero_copy) pool_copy_back(&p);
 -        vk_defer_free_buffer(p.buf, p.mem);   // the AHardwareBuffer goes with the imported memory's last reference
 +#endif
++        free(p.write_streak);
 +        vk_defer_free_buffer(p.buf, p.mem);
 +#if !defined(DM_LINUX_DESKTOP)
          if (p.ahb) AHardwareBuffer_release(p.ahb);
@@ -228,7 +238,63 @@ index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222
      }
  }
  vkpool_t *vk_pool_of(uint64_t addr, uint64_t len) {
-@@ -430,12 +487,26 @@ struct vksub {
+@@ -373,12 +431,29 @@ static uint64_t g_sync_bytes, g_sync_full;   // copied pools: bytes copied by th
+ // pool copied whole at every submission (Unicorn Overlord on a Legion Y700 2023) ran at a few frames a second
+ void vk_pools_sync(VkCommandBuffer cb) {
+     (void)cb;
+-    enum { BLK = 64 << 10 };
++    enum { BLK = 64 << 10, HOT = 4, HOT_LIMIT = 64 };
++#if defined(DM_LINUX_DESKTOP)
++    static int adaptive = -1;
++    if (adaptive < 0) {
++        const char *setting = getenv("DM_VK_ADAPTIVE_COPY");
++        adaptive = setting && !strcmp(setting, "1");
++        VKLOG("QEMU adaptive buffer copies: %s", adaptive ? "on" : "off");
++    }
++#endif
+     pthread_rwlock_rdlock(&g_pool_mu);
+     for (int i = 0; i < g_npool; i++) {
+         vkpool_t *p = &g_pool[i]; if (!p->shadow) continue;
+         uint8_t *lo = (uint8_t *)(uintptr_t)p->lo; uint64_t size = p->hi - p->lo, st = nvn_dirty_now();
+-        if (!p->span && (p->span = nvn_dirty_span(lo, size))) p->synced = 0;   // tracked only now (nvnMemoryPoolInitialize registers the range after the pool): copied whole once more, protected
++        if (!p->span && (p->span = nvn_dirty_span(lo, size))) {
++            p->synced = 0;
++#if defined(DM_LINUX_DESKTOP)
++            // Aligned blocks share no page with a neighboring block or pool.
++            size_t page = (size_t)sysconf(_SC_PAGESIZE);
++            if (adaptive && page && BLK % page == 0 &&
++                (p->lo % page == 0) && (size % page == 0))
++                p->write_streak = calloc((size + BLK - 1) / BLK, 1);
++#endif
++        }   // tracked only now (nvnMemoryPoolInitialize registers the range after the pool): copied whole once more, protected
+         if (!p->synced || !p->span) {   // untracked: every sync copies all of it, as before
+             if (p->span) nvn_dirty_protect(lo, size);
+             memcpy(p->shadow, lo, size); g_sync_bytes += size; g_sync_full++; p->synced = 1; p->stamp0 = p->stamp = st; continue; }
+@@ -386,8 +461,21 @@ void vk_pools_sync(VkCommandBuffer cb) {
+         // at its block would otherwise never count (its page is writable from then on, and clean by every later stamp). A dirty block is copied twice
+         for (uint64_t off = 0; off < size; off += BLK) {
+             uint64_t n = size - off < BLK ? size - off : BLK;
+-            if (!nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) continue;
+-            nvn_dirty_protect(lo + off, n); memcpy(p->shadow + off, lo + off, n); g_sync_bytes += n;
++            uint8_t *streak = p->write_streak ? &p->write_streak[off / BLK] : NULL;
++            if (streak && *streak >= HOT) {
++                // Keep heavily rewritten blocks writable for a short period. Copy them
++                // every submission and rearm protection before the last copy.
++                if (--*streak == HOT - 1) nvn_dirty_protect(lo + off, n);
++            } else {
++                if (!nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) {
++                    if (streak) *streak = 0;
++                    continue;
++                }
++                if (streak && ++*streak == HOT) *streak = HOT_LIMIT;
++                else nvn_dirty_protect(lo + off, n);
++            }
++            memcpy(p->shadow + off, lo + off, n);
++            g_sync_bytes += n;
+         }
+         p->stamp0 = p->stamp; p->stamp = st;
+     }
+@@ -430,12 +518,26 @@ struct vksub {
  };
  enum { GW_SUB = 64 };
  static vksub_t g_slot[NSLOT]; static int g_cur = -1; uint64_t g_cmd_gen;   // g_cmd_gen: main command buffers begun (gfx_vk_exec.c bind cache)
@@ -257,7 +323,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..efaeb609adc8c6f5693e94e0926c3222
      pthread_rwlock_unlock(&g_pool_mu);
  }
  static VkCommandBuffer g_slot_main_cb(void) { return g_slot[g_cur].main; }
-@@ -867,16 +938,29 @@ static void *completion_main(void *a) {
+@@ -867,16 +969,29 @@ static void *completion_main(void *a) {
          cpend *c = g_ch; pthread_mutex_unlock(&g_cmu);
          if (V.has_timeline) wait_fence(c->fence); else vkWaitForFences(V.dev, 1, &g_fring[c->fence % NFRING], VK_TRUE, UINT64_MAX);
          if (g_shadow_pools && c->rslot >= 0) pools_copy_back(&g_slot[c->rslot]);
@@ -314,7 +380,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..a8e35e15e468779a1b91dc3201e5af61
 @@ -12,7 +19,11 @@
  #include "overlay_vert.spv.h"
  #include "overlay_frag.spv.h"
- 
+
 -__attribute__((weak)) ANativeWindow *dm_front_window(void) { return NULL; }
 +#if defined(DM_LINUX_DESKTOP)
 +present_window_t *dm_front_window(void);
@@ -1088,7 +1154,7 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
 @@ -1,6 +1,7 @@
  #include <AudioToolbox/AudioToolbox.h>
  #include "hle_movie_avc.h"
- 
+
 +#if !defined(DM_LINUX_DESKTOP)
  /* The diagnostic host uses the shared silent PCM sink. No device or codec is opened. */
  AudioComponent AudioComponentFindNext(AudioComponent after, const AudioComponentDescription *description) {
@@ -1096,7 +1162,7 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
 @@ -25,6 +26,8 @@ OSStatus AudioOutputUnitStart(AudioUnit unit) { (void)unit; return kAudio_Unimpl
  OSStatus AudioOutputUnitStop(AudioUnit unit) { (void)unit; return noErr; }
  OSStatus AudioComponentInstanceDispose(AudioComponentInstance unit) { (void)unit; return noErr; }
- 
+
 +#endif
 +
  OSStatus AudioConverterNew(const AudioStreamBasicDescription *input, const AudioStreamBasicDescription *output,
