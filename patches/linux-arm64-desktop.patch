@@ -701,6 +701,36 @@ index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..274542e27c956dcac017036fb171021b
      return 0;
  #else
      const char *e = getenv("DM_AUDIO");
+diff --git a/nxnative/dm/host/hle_movie.c b/nxnative/dm/host/hle_movie.c
+index 7a52c136d0a57bdd08490a9ac203da22e38bdc87..8066ba1018fb86496b944f90586c8bc68cf69118 100644
+--- a/nxnative/dm/host/hle_movie.c
++++ b/nxnative/dm/host/hle_movie.c
+@@ -816,7 +816,12 @@ HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: ge
+     if (MD_AUDIO(d)) {   // PCM16 interleaved; an output without samples (end of stream) is empty
+         size_t n = d->out[i].pic ? d->out[i].bytes : 0, cap = G.cap(buf); uint8_t *p = G.data(buf);
+         if (!p || cap < n) { LOG("[RED] movie: client audio output buffer is %zu bytes, this packet needs %zu", cap, n); G.set_range(buf, 0, 0); return 0x100b; }
+-        if (n) memcpy(p, d->out[i].frm, n);
++        if (n) {
++#if defined(DM_LINUX_DESKTOP)
++            dm_guest_write_prepare(p, n);
++#endif
++            memcpy(p, d->out[i].frm, n);
++        }
+         G.set_range(buf, 0, (int)n);
+         MD_TRACE(d, 12, "GetOutputBuffer index %d → PCM %zu bytes", i, n);
+         return 0;
+@@ -825,6 +830,11 @@ HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: ge
+     size_t need = (size_t)stride * slice * 3 / 2, cap = G.cap(buf);
+     uint8_t *p = G.data(buf);
+     if (!p || cap < need) { LOG("[RED] movie: client output buffer is %zu bytes, a frame needs %zu", cap, need); G.set_range(buf, 0, 0); return 0x100b; }
++#if defined(DM_LINUX_DESKTOP)
++    // A video destination can overlap a Vulkan pool tracked with write protection.
++    // Mark it dirty and make it writable before libc's bulk copy or fill.
++    dm_guest_write_prepare(p, need);
++#endif
+     if (d->out[i].pic && d->out[i].frm) memcpy(p, d->out[i].frm, need);
+     else { memset(p, 16, (size_t)stride * slice); memset(p + (size_t)stride * slice, 128, need - (size_t)stride * slice); }
+     G.set_range(buf, 0, (int)need);
 diff --git a/nxnative/dm/host/main.c b/nxnative/dm/host/main.c
 index 030992b09906e7f2f7866462c658305ac2affb21..cbd7c9144df16ed1af77e498b3a4a0b340e46eab 100644
 --- a/nxnative/dm/host/main.c
