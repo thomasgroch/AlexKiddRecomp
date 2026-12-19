@@ -5,7 +5,7 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Dados locais preparados do Alex Kidd (RomFS, mods e shaders.dmsv)",
+      "label": "Pasta preparada Linux-Recomp (Switch 1.1.0)",
       "formats": [
         {
           "type": "folder"
@@ -15,7 +15,7 @@
       "check": {
         "file": "shaders.dmsv"
       },
-      "help": "Escolha a pasta preparada com RomFS, módulos Linux ARM64 e shaders.dmsv da versão 1.1.0."
+      "help": "1️⃣ Use seu dump de Alex Kidd para Nintendo Switch 1.1.0 (v65536). 2️⃣ Prepare RomFS/, mods/ para Linux ARM64 e shaders.dmsv. 3️⃣ Selecione a pasta que contém os três itens. No Wolf, use o caminho montado na sessão."
     }
   ],
   "start": {

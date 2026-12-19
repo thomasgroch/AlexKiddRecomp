@@ -3,7 +3,11 @@
 set -euo pipefail
 die(){ printf '%s\n' "$*" >&2; exit 2; }
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || die "Requires Linux x86-64."
-[[ $# -ge 1 && -d "$1" ]] || die "Select your local prepared game directory."
+[[ $# -ge 1 && -e "$1" ]] || die "Select the prepared Linux-Recomp folder for your Switch 1.1.0 dump."
+if [[ -f "$1" && "${1##*/}" == shaders.dmsv ]]; then
+  set -- "$(dirname -- "$1")" "${@:2}"
+fi
+[[ -d "$1" ]] || die "Select the prepared folder, or its shaders.dmsv helper file."
 game=$(realpath -- "$1"); shift
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 b=${ALEX_KIDD_RUNTIME:-"$here/runtime"}
@@ -12,7 +16,11 @@ b=$(realpath -- "$b")
 d=${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-"$HOME/.local/share"}/alex-kidd-recomp-qemu}
 [[ "$d" == /* ]] || die "Expected an absolute data path."
 [[ -d "$game/RomFS" && -d "$game/mods" && -r "$game/shaders.dmsv" ]] ||
-  die "Expected RomFS, mods and shaders.dmsv in the selected local folder."
+  die "The selected folder must contain RomFS/, mods/, and shaders.dmsv from Switch 1.1.0."
+for module in main subsdk0 sdk; do
+  [[ -s "$game/mods/$module.patched.bin" ]] ||
+    die "Missing mods/$module.patched.bin. Prepare the Switch 1.1.0 modules for Linux ARM64."
+done
 qemu=$b/tools/usr/bin/qemu-aarch64-static
 host=$here/dmhost-graphics
 [[ -x "$host" ]] || host=$b/dmhost-graphics
@@ -46,7 +54,8 @@ env "${driver_env[@]}" LD_LIBRARY_PATH="$b/virgl/usr/lib" "$virgl" \
 server=$!
 for _ in {1..35}; do [[ -S "$VTEST_SOCKET_NAME" ]] && break; sleep 0.1; done
 [[ -S "$VTEST_SOCKET_NAME" ]] || die "Venus did not start; see $d/venus.log"
-export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest SDL_VIDEODRIVER=x11
+export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest
+export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-x11}
 export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
 export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
 audio_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
