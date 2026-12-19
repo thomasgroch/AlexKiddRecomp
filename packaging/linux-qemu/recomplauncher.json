@@ -10,7 +10,12 @@
         {
           "type": "folder"
         }
-      ]
+      ],
+      "role": "game",
+      "check": {
+        "file": "shaders.dmsv"
+      },
+      "help": "Escolha a pasta preparada com RomFS, módulos Linux ARM64 e shaders.dmsv da versão 1.1.0."
     }
   ],
   "start": {
@@ -20,5 +25,21 @@
     "args": [
       "{input:game}"
     ]
+  },
+  "saves": [
+    "{data}/saves"
+  ],
+  "folders": {
+    "logs": [
+      {"path": "{data}"}
+    ]
+  },
+  "system": {
+    "linux": {
+      "glibc": "2.39",
+      "graphics": {
+        "vulkan": "1.3"
+      }
+    }
   }
 }

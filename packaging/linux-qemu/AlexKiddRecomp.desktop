@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Alex Kidd Recomp
+Exec=play.sh
+Icon=alexkiddrecomp
+Categories=Game;
+Terminal=false

@@ -8,6 +8,8 @@ on:
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
       - packaging/linux-qemu/**
+      - tools/stage-linux-qemu-deps.sh
+      - tools/package-linux-qemu.sh
   pull_request:
     paths:
       - .github/workflows/linux-host.yml
@@ -16,6 +18,8 @@ on:
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
       - packaging/linux-qemu/**
+      - tools/stage-linux-qemu-deps.sh
+      - tools/package-linux-qemu.sh
   workflow_dispatch:
 
 permissions:
@@ -77,16 +81,39 @@ jobs:
           name: linux-arm64-desktop
           path: dist/alex-kidd-linux-arm64-desktop.tar.gz
           if-no-files-found: error
-      - name: Package experimental x86-64 launcher
+  linux-x86-64-qemu:
+    runs-on: ubuntu-24.04
+    needs: linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64-desktop
+          path: arm-artifact
+      - name: Stage QEMU, ARM64 libraries, and Venus
         run: |
-          bash -n packaging/linux-qemu/play.sh
-          mkdir -p dist/linux-x86-64-qemu-dev
-          cp packaging/linux-qemu/{play.sh,recomplauncher.json,README.md} dist/linux-x86-64-qemu-dev/
-          cp build/linux-arm64-desktop/dmhost dist/linux-x86-64-qemu-dev/dmhost-graphics
-          cp dist/linux-arm64-headless/LICENSE-* dist/linux-x86-64-qemu-dev/
-          tar -czf dist/alex-kidd-linux-x86-64-qemu-dev.tar.gz -C dist linux-x86-64-qemu-dev
+          mkdir -p "$RUNNER_TEMP"/{arm,linux-stage}
+          tar -xzf arm-artifact/alex-kidd-linux-arm64-desktop.tar.gz -C "$RUNNER_TEMP/arm"
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD/tools/stage-linux-qemu-deps.sh:/build.sh:ro" \
+            -v "$RUNNER_TEMP/linux-stage:/stage" \
+            ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 \
+            /bin/bash /build.sh /stage
+      - name: Build AppImage and portable tarball
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends desktop-file-utils squashfs-tools
+          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" 0.2.0 dist
+      - name: Smoke test the packed ARM runtime
+        run: |
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xJf dist/*-Linux-x86_64.tar.xz -C "$RUNNER_TEMP/packed"
+          cd "$RUNNER_TEMP/packed"
+          runtime/tools/usr/bin/qemu-aarch64-static -L runtime/sysroot ./dmhost-graphics --check-controller
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-x86-64-qemu-dev
-          path: dist/alex-kidd-linux-x86-64-qemu-dev.tar.gz
+          name: linux-x86-64-qemu
+          path: |
+            dist/*-Linux-x86_64.tar.xz
+            dist/*-Linux-x86_64.AppImage
           if-no-files-found: error
