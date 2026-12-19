@@ -56,7 +56,7 @@ for _ in {1..35}; do [[ -S "$VTEST_SOCKET_NAME" ]] && break; sleep 0.1; done
 [[ -S "$VTEST_SOCKET_NAME" ]] || die "Venus did not start; see $d/venus.log"
 export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-x11}
-export DM_VK_ADAPTIVE_COPY=${DM_VK_ADAPTIVE_COPY:-1}
+export DM_VK_NEON_COPY=${DM_VK_NEON_COPY:-1}
 export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
 export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
 audio_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}

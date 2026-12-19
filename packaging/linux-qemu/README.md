@@ -49,8 +49,8 @@ ajustes junto aos saves.
 VSync como alternativa. **Low latency** pede apresentação imediata (que
 pode causar tearing) e **VSync** mantém FIFO.
 
-O pacote QEMU ajusta automaticamente a cópia dos buffers Vulkan para
-reduzir a quantidade de falhas de página em regiões muito reescritas.
+O pacote QEMU usa transferências NEON para os buffers Vulkan que
+circulam entre o jogo e o Venus.
 A resolução interna do jogo é independente do tamanho da janela.
 A execução de código ARM64 via QEMU continua consumindo CPU e o desempenho
 varia com a cena, driver e sessão gráfica.
