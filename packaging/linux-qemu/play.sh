@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Launch the experimental Linux build; host components and player data are separate.
+set -euo pipefail
+die(){ printf '%s\n' "$*" >&2; exit 2; }
+[[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || die "Requires Linux x86-64."
+[[ $# -ge 1 && -d "$1" ]] || die "Select your local prepared game directory."
+game=$(realpath -- "$1"); shift
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+b=${ALEX_KIDD_RUNTIME:-"$here/runtime"}
+[[ -d "$b" ]] || die "Missing experimental Linux runtime: $b"
+b=$(realpath -- "$b")
+d=${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-"$HOME/.local/share"}/alex-kidd-recomp-qemu}
+[[ "$d" == /* ]] || die "Expected an absolute data path."
+[[ -d "$game/RomFS" && -d "$game/mods" && -r "$game/shaders.dmsv" ]] ||
+  die "Expected RomFS, mods and shaders.dmsv in the selected local folder."
+qemu=$b/tools/usr/bin/qemu-aarch64-static
+virgl=$b/virgl/usr/bin/virgl_test_server
+render=$b/virgl/usr/lib/virgl_render_server
+for f in "$qemu" "$virgl" "$render" "$b/dmhost-graphics"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
+host_icd=${ALEX_HOST_VK_ICD:-/usr/share/vulkan/icd.d/nvidia_icd.json}
+guest_icd=$b/sysroot/usr/share/vulkan/icd.d/virtio_icd.json
+[[ -r "$host_icd" && -r "$guest_icd" ]] || die "Missing Vulkan driver configuration."
+[[ -n "${DISPLAY:-}" ]] || die "Start from an X11 or XWayland desktop session."
+umask 077
+mkdir -p -- "$d/saves" "$d/cache"
+exec 9>"$d/run.lock"
+flock -n 9 || die "Another instance is using these saves."
+cd "$d"; ulimit -c 0
+run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/alex-kidd-catalog.XXXXXX")
+server=
+cleanup() {
+  if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+  rm -f -- "$run/venus.sock"; rmdir -- "$run" 2>/dev/null || true
+}
+trap cleanup EXIT
+export VTEST_SOCKET_NAME="$run/venus.sock" RENDER_SERVER_EXEC_PATH="$render"
+VK_DRIVER_FILES="$host_icd" LD_LIBRARY_PATH="$b/virgl/usr/lib" "$virgl" \
+  --no-fork --no-virgl --venus --socket-path "$VTEST_SOCKET_NAME" >venus.log 2>&1 9>&- &
+server=$!
+for _ in {1..35}; do [[ -S "$VTEST_SOCKET_NAME" ]] && break; sleep 0.1; done
+[[ -S "$VTEST_SOCKET_NAME" ]] || die "Venus did not start; see $d/venus.log"
+export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest SDL_VIDEODRIVER=x11
+export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
+export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
+export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pulseaudio}
+export PULSE_SERVER=${PULSE_SERVER:-unix:/run/user/$(id -u)/pulse/native}
+printf 'Game log: %s/game.log\n' "$d"
+"$qemu" -L "$b/sysroot" "$b/dmhost-graphics" "$game/mods" "$@" >game.log 2>&1

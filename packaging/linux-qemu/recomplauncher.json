@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "Alex Kidd Recomp (Linux · QEMU experimental)",
+  "repo": "thomasgroch/AlexKiddRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Dados locais preparados do Alex Kidd (RomFS, mods e shaders.dmsv)",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "play.sh"
+    ],
+    "args": [
+      "{input:game}"
+    ]
+  }
+}
