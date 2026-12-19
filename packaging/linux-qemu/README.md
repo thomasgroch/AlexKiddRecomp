@@ -50,7 +50,8 @@ VSync como alternativa. **Low latency** pede apresentação imediata (que
 pode causar tearing) e **VSync** mantém FIFO.
 
 O pacote QEMU usa transferências NEON para os buffers Vulkan que
-circulam entre o jogo e o Venus.
+circulam entre o jogo e o Venus. O perfil de CPU evita as instruções
+MOPS que causavam lentidão e falhas na transição de vídeos.
 A resolução interna do jogo é independente do tamanho da janela.
 A execução de código ARM64 via QEMU continua consumindo CPU e o desempenho
 varia com a cena, driver e sessão gráfica.
