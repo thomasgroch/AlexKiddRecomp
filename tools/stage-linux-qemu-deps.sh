@@ -19,7 +19,7 @@ for pocket in noble noble-updates noble-security; do
 done > /etc/apt/sources.list
 apt-get update -qq
 apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
-    meson ninja-build pkg-config python3 libepoxy-dev libdrm-dev libgbm-dev libegl-dev
+    meson ninja-build pkg-config python3 python3-yaml libepoxy-dev libdrm-dev libgbm-dev libegl-dev
 apt-get download qemu-user-static:amd64
 qemu=$(printf '%s\n' qemu-user-static_*_amd64.deb)
 dpkg-deb -x "$qemu" qemu
@@ -55,10 +55,9 @@ for package in "${debs[@]}"; do
         version=$(dpkg-deb -f "$package" Version)
     fi
     printf '%s=%s\n' "$name" "$version"
-done | sort -u | while IFS= read -r spec; do
-    printf '\n# %s\n' "$spec"
-    apt-get source --print-uris --only-source "$spec"
-done > "$metadata/ubuntu-source-uris.txt"
+done | sort -u > "$metadata/ubuntu-source-packages.txt"
+mapfile -t sources < "$metadata/ubuntu-source-packages.txt"
+apt-get source --print-uris --only-source "${sources[@]}" > "$metadata/ubuntu-source-uris.txt"
 
 archive=https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/1.3.0/virglrenderer-1.3.0.tar.gz
 curl -fLsS --retry 3 "$archive" -o virglrenderer.tar.gz
