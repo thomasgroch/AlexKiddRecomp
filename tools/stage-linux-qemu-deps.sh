@@ -21,21 +21,28 @@ done > /etc/apt/sources.list
 apt-get update -qq
 apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
     dpkg-dev make meson ninja-build pkg-config python3 python3-yaml libepoxy-dev libdrm-dev libgbm-dev libegl-dev
-apt-get download qemu-user-static:amd64
-qemu=$(printf '%s\n' qemu-user-static_*_amd64.deb)
-dpkg-deb -x "$qemu" qemu
-install -m 755 qemu/usr/bin/qemu-aarch64-static "$runtime/tools/usr/bin/"
-cp -a qemu/usr/share/doc/qemu-user-static "$metadata/qemu-user-static"
+# The Ubuntu 8.2 build can abort internally on protected GPU buffer pages.
+# Reuse Debian's static x86-64 binary while keeping the Ubuntu guest sysroot.
+qemu_pool=https://deb.debian.org/debian/pool/main/q/qemu
+qemu_version=10.0.13%2Bds-0%2Bdeb13u1
+curl -fLsS --retry 3 "$qemu_pool/qemu-user_${qemu_version}_amd64.deb" -o qemu-user.deb
+echo 'ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336  qemu-user.deb' | sha256sum -c
+dpkg-deb -x qemu-user.deb qemu
+install -m 755 qemu/usr/bin/qemu-aarch64 "$runtime/tools/usr/bin/qemu-aarch64-static"
+cp -a qemu/usr/share/doc/qemu-user "$metadata/qemu-user"
+printf '%s\n' \
+    "$qemu_pool/qemu_$qemu_version.dsc" \
+    "$qemu_pool/qemu_10.0.13%2Bds.orig.tar.xz" \
+    "$qemu_pool/qemu_$qemu_version.debian.tar.xz" > "$metadata/qemu-source-uris.txt"
 apt-get -y --download-only --no-install-recommends install \
     libc6:arm64 libsdl2-2.0-0:arm64 libvulkan1:arm64 mesa-vulkan-drivers:arm64
 # SDL's PipeWire driver also needs the client-rt.conf shipped by pipewire-bin.
 apt-get download base-files:arm64 pipewire-bin:arm64 libpipewire-0.3-0t64:arm64 \
     libpipewire-0.3-common libpipewire-0.3-modules:arm64 libspa-0.2-modules:arm64 \
     libselinux1:arm64 libpcre2-8-0:arm64
-debs=( "$qemu" )
+debs=()
 for package in /var/cache/apt/archives/*_arm64.deb /var/cache/apt/archives/*_all.deb ./*_arm64.deb ./*_all.deb; do
     [[ -f "$package" ]] || continue
-    [[ "${package##*/}" != qemu-user-static_* ]] || continue
     dpkg-deb -x "$package" "$runtime/sysroot"
     debs+=( "$package" )
 done

@@ -62,5 +62,6 @@ Os arquivos `licenses/ubuntu-packages.tsv` e
 `licenses/ubuntu-source-uris.txt` identificam os binários e os arquivos
 fonte correspondentes. As licenças do sysroot ficam em
 `runtime/sysroot/usr/share/doc` e `runtime/sysroot/usr/share/common-licenses`.
+As fontes do QEMU empacotado ficam em `licenses/qemu-source-uris.txt`.
 As fontes do Venus estão em `licenses/virglrenderer-source.txt`.
 O inicializador do AppImage vem do [type2-runtime](https://github.com/AppImage/type2-runtime).

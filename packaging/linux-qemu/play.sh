@@ -58,7 +58,8 @@ export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-x11}
 export DM_VK_NEON_COPY=${DM_VK_NEON_COPY:-1}
 # The max CPU advertises MOPS, which QEMU 8.2 cannot reliably restart
-# when a bulk write hits a write-protected guest page.
+# when a bulk write hits a write-protected guest page. Use a profile
+# without MOPS for predictable copies across QEMU versions.
 export QEMU_CPU=${QEMU_CPU:-neoverse-n1}
 export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
 export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
