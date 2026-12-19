@@ -96,3 +96,13 @@ O movimento ainda sofre engasgos: a janela medida em torno do quadro 1500
 teve p50 de 49,7 ms (~20 FPS); o log mostra cópias volumosas de buffers para
 a GPU e ausência de suporte ao formato ASTC no teste. Faltam confirmar
 controle físico, áudio audível e estabilidade nas outras fases.
+
+## Menu e controle
+
+Abra os ajustes durante o jogo com **F1**, **Guide** ou **Start + Select**.
+O menu pausa o jogo e pode ser operado pelas setas, pelo direcional ou
+pelo analógico esquerdo. Use **X/Enter** no teclado ou o botão direito
+de ação no controle para confirmar. **Esc/Z** ou o botão inferior de
+ação volta ao jogo. Esquerda/direita alteram volume, contador de FPS e
+zona morta. Os ajustes valem durante a sessão. Um controle conectado
+durante o jogo é detectado pela SDL2.

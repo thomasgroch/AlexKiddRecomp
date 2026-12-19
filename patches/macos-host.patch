@@ -1,0 +1,37 @@
+diff --git a/nxnative/dm/gfx/nvn/hle_nvn.c b/nxnative/dm/gfx/nvn/hle_nvn.c
+index 3b89836334b560945f0dc2829d580cf48b20ab20..c9782265ae28f4b7a5e108dea85987d0e3bd432c 100644
+--- a/nxnative/dm/gfx/nvn/hle_nvn.c
++++ b/nxnative/dm/gfx/nvn/hle_nvn.c
+@@ -1187,7 +1187,13 @@ static pthread_mutex_t g_job_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond
+ static int nvn_async(void) { static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_ASYNC"); on = e && atoi(e); } return on; }
+ static void submit_now(NVNqueue *q, int n, const NVNcommandHandle *h);
+ static void *replay_main(void *arg) {
+-    (void)arg; pthread_setname_np(pthread_self(), "nvn replay"); dm_perf_replay_thread();
++    (void)arg;
++#ifdef __APPLE__
++    pthread_setname_np("nvn replay");
++#else
++    pthread_setname_np(pthread_self(), "nvn replay");
++#endif
++    dm_perf_replay_thread();
+     for (;;) {
+         pthread_mutex_lock(&g_job_mu); while (!g_njob) pthread_cond_wait(&g_job_cv, &g_job_mu);
+         nvn_job j = g_jobs[0]; pthread_mutex_unlock(&g_job_mu);
+diff --git a/nxnative/dm/host/dm_uc.h b/nxnative/dm/host/dm_uc.h
+index 97c46a1e5a78a55705fb54656f2736f9559c02b6..81ea99cb3466499d6e66a18d0a3e78a59c0bc949 100644
+--- a/nxnative/dm/host/dm_uc.h
++++ b/nxnative/dm/host/dm_uc.h
+@@ -6,7 +6,13 @@
+ #pragma once
+ #include <signal.h>
+ #include <stdint.h>
++#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
++#define _XOPEN_SOURCE 700
+ #include <ucontext.h>
++#undef _XOPEN_SOURCE
++#else
++#include <ucontext.h>
++#endif
+ #if defined(__APPLE__)
+ #define DM_UC_SS(uc) (&(uc)->uc_mcontext->__ss)
+ #define DM_UC_V(uc) ((uc)->uc_mcontext->__ns.__v)

@@ -1,0 +1,42 @@
+name: macOS ARM64 runtime
+on:
+  push:
+    branches: [main, port/linux-arm64-runtime]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: shirai91/nx2android
+          ref: ba7499a1256cfc1bce1ddfbb0c00efd5f1893407
+          path: nx2android
+          persist-credentials: false
+      - name: Compile macOS host
+        env:
+          DM_GAMES_DIR: ${{ github.workspace }}/profiles
+          DM_GAMES_FIRST: '1'
+        run: |
+          git -C nx2android apply ../patches/macos-host.patch
+          make -C nx2android/nxnative/dm/host -j4 GAME=010025D01221A000
+          test "$(lipo -archs nx2android/nxnative/dm/host/dmhost)" = arm64
+      - name: Package development runtime
+        run: |
+          mkdir -p dist/macos-arm64-host
+          cp nx2android/nxnative/dm/host/dmhost docs/macos-arm64.md dist/macos-arm64-host/
+          cp nx2android/nxnative/LICENSE dist/macos-arm64-host/LICENSE-nxnative
+          cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/macos-arm64-host/LICENSE-libvpx
+          cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/macos-arm64-host/LICENSE-stb-vorbis
+          tar -czf dist/AlexKiddRecomp-macos-arm64-host.tar.gz -C dist macos-arm64-host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-host
+          path: dist/AlexKiddRecomp-macos-arm64-host.tar.gz
+          if-no-files-found: error
