@@ -27,16 +27,24 @@ install -m 755 qemu/usr/bin/qemu-aarch64-static "$runtime/tools/usr/bin/"
 cp -a qemu/usr/share/doc/qemu-user-static "$metadata/qemu-user-static"
 apt-get -y --download-only --no-install-recommends install \
     libc6:arm64 libsdl2-2.0-0:arm64 libvulkan1:arm64 mesa-vulkan-drivers:arm64
-apt-get download base-files:arm64
+# SDL's PipeWire driver also needs the client-rt.conf shipped by pipewire-bin.
+apt-get download base-files:arm64 pipewire-bin:arm64 libpipewire-0.3-0t64:arm64 \
+    libpipewire-0.3-common libpipewire-0.3-modules:arm64 libspa-0.2-modules:arm64 \
+    libselinux1:arm64 libpcre2-8-0:arm64
 debs=( "$qemu" )
-for package in /var/cache/apt/archives/*_arm64.deb /var/cache/apt/archives/*_all.deb base-files_*_arm64.deb; do
+for package in /var/cache/apt/archives/*_arm64.deb /var/cache/apt/archives/*_all.deb ./*_arm64.deb ./*_all.deb; do
     [[ -f "$package" ]] || continue
+    [[ "${package##*/}" != qemu-user-static_* ]] || continue
     dpkg-deb -x "$package" "$runtime/sysroot"
     debs+=( "$package" )
 done
 [[ -e "$runtime/sysroot/lib/ld-linux-aarch64.so.1" ]] || ln -s usr/lib "$runtime/sysroot/lib"
 test -r "$runtime/sysroot/lib/ld-linux-aarch64.so.1"
 test -r "$runtime/sysroot/usr/share/vulkan/icd.d/virtio_icd.json"
+# Preserve the X11 link inside the archive for portable extraction.
+if [[ -L "$runtime/sysroot/usr/share/X11/rgb.txt" ]]; then
+    ln -sfn ../../../etc/X11/rgb.txt "$runtime/sysroot/usr/share/X11/rgb.txt"
+fi
 # base-files supplies the Ubuntu license texts and skeleton directories.
 rmdir "$runtime/sysroot/root"
 chmod -R a+rX "$runtime" "$metadata"

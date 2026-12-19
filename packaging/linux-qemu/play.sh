@@ -47,7 +47,16 @@ for _ in {1..35}; do [[ -S "$VTEST_SOCKET_NAME" ]] && break; sleep 0.1; done
 export VK_DRIVER_FILES="$guest_icd" VN_DEBUG=vtest SDL_VIDEODRIVER=x11
 export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
 export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
-export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pulseaudio}
+audio_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+if [[ -S "$audio_runtime/${PIPEWIRE_REMOTE:-pipewire-0}" ]]; then
+  export XDG_RUNTIME_DIR="$audio_runtime"
+  export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pipewire}
+  guest_lib=$b/sysroot/usr/lib/aarch64-linux-gnu
+  export PIPEWIRE_CONFIG_DIR="$b/sysroot/usr/share/pipewire"
+  export PIPEWIRE_MODULE_DIR="$guest_lib/pipewire-0.3" SPA_PLUGIN_DIR="$guest_lib/spa-0.2"
+else
+  export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pulseaudio}
+fi
 export PULSE_SERVER=${PULSE_SERVER:-unix:/run/user/$(id -u)/pulse/native}
 printf 'Game log: %s/game.log\n' "$d"
 "$qemu" -L "$b/sysroot" "$host" "$game/mods" "$@" >game.log 2>&1
