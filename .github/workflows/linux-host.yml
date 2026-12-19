@@ -64,6 +64,8 @@ jobs:
           build/linux-arm64-desktop/dmhost --help
       - name: Validar janela e swapchain Vulkan
         run: xvfb-run -a build/linux-arm64-desktop/dmhost --check-vulkan
+      - name: Validate SDL gamepad mapping and disconnect
+        run: build/linux-arm64-desktop/dmhost --check-controller
       - name: Preparar artefato Linux com SDL2
         run: |
           mkdir -p dist/linux-arm64-desktop

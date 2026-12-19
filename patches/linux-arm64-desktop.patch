@@ -479,10 +479,10 @@ index 905c6aba61c8e8fe0e3ceed052a96602df5e61b1..274542e27c956dcac017036fb171021b
  #else
      const char *e = getenv("DM_AUDIO");
 diff --git a/nxnative/dm/host/main.c b/nxnative/dm/host/main.c
-index 030992b09906e7f2f7866462c658305ac2affb21..59361fe848d3ef08619dcad1632c5ee825725673 100644
+index 030992b09906e7f2f7866462c658305ac2affb21..cbd7c9144df16ed1af77e498b3a4a0b340e46eab 100644
 --- a/nxnative/dm/host/main.c
 +++ b/nxnative/dm/host/main.c
-@@ -121,7 +121,20 @@ void dm_host_preload_start(int argc, char **argv) {
+@@ -121,7 +121,24 @@ void dm_host_preload_start(int argc, char **argv) {
      pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20);
      if (pthread_create(&g_pre.th, &a, preload_thread, NULL)) die("dm_host_preload_start: cannot start the thread");
  }
@@ -495,6 +495,10 @@ index 030992b09906e7f2f7866462c658305ac2affb21..59361fe848d3ef08619dcad1632c5ee8
 +
  int main(int argc, char **argv) {
 +#if defined(DM_LINUX_DESKTOP)
++    if (argc == 2 && !strcmp(argv[1], "--check-controller")) {
++        int linux_check_controller(void);
++        return linux_check_controller();
++    }
 +    if (argc == 2 && !strcmp(argv[1], "--check-vulkan")) {
 +        front_run(desktop_probe);
 +        return 0;
@@ -628,10 +632,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9a192cc4b20577c5d19174506d4a3e3ec6d46ea
+index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd14d14e23b
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,282 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -761,15 +765,12 @@ index 0000000000000000000000000000000000000000..b9a192cc4b20577c5d19174506d4a3e3
 +    if (pressed) publish_menu();
 +}
 +
-+static void read_input(void) {
-+    static const struct { SDL_Scancode key; uint64_t button; } key_map[] = {
-+        {SDL_SCANCODE_LEFT, DM_BTN_LEFT}, {SDL_SCANCODE_RIGHT, DM_BTN_RIGHT},
-+        {SDL_SCANCODE_UP, DM_BTN_UP}, {SDL_SCANCODE_DOWN, DM_BTN_DOWN},
-+        {SDL_SCANCODE_X, DM_BTN_A}, {SDL_SCANCODE_Z, DM_BTN_B},
-+        {SDL_SCANCODE_S, DM_BTN_X}, {SDL_SCANCODE_A, DM_BTN_Y},
-+        {SDL_SCANCODE_Q, DM_BTN_L}, {SDL_SCANCODE_W, DM_BTN_R},
-+        {SDL_SCANCODE_RETURN, DM_BTN_PLUS}, {SDL_SCANCODE_RSHIFT, DM_BTN_MINUS},
-+    };
++struct controller_state {
++    uint64_t buttons;
++    int lx, ly, rx, ry, guide;
++};
++
++static struct controller_state sample_controller(SDL_GameController *pad) {
 +    static const struct { SDL_GameControllerButton key; uint64_t button; } pad_map[] = {
 +        {SDL_CONTROLLER_BUTTON_A, DM_BTN_B}, {SDL_CONTROLLER_BUTTON_B, DM_BTN_A},
 +        {SDL_CONTROLLER_BUTTON_X, DM_BTN_Y}, {SDL_CONTROLLER_BUTTON_Y, DM_BTN_X},
@@ -778,6 +779,56 @@ index 0000000000000000000000000000000000000000..b9a192cc4b20577c5d19174506d4a3e3
 +        {SDL_CONTROLLER_BUTTON_START, DM_BTN_PLUS}, {SDL_CONTROLLER_BUTTON_BACK, DM_BTN_MINUS},
 +        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, DM_BTN_LEFT}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, DM_BTN_RIGHT},
 +        {SDL_CONTROLLER_BUTTON_DPAD_UP, DM_BTN_UP}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, DM_BTN_DOWN},
++    };
++    struct controller_state state = {0};
++    for (unsigned i = 0; i < sizeof pad_map / sizeof *pad_map; ++i)
++        if (SDL_GameControllerGetButton(pad, pad_map[i].key)) state.buttons |= pad_map[i].button;
++    if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384) state.buttons |= DM_BTN_ZL;
++    if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16384) state.buttons |= DM_BTN_ZR;
++    state.guide = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_GUIDE);
++    state.lx = stick_axis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX));
++    state.ly = stick_axis(-SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY));
++    state.rx = stick_axis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX));
++    state.ry = stick_axis(-SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY));
++    return state;
++}
++
++int linux_check_controller(void) {
++    if (SDL_Init(SDL_INIT_GAMECONTROLLER) < 0) die("SDL controller: %s", SDL_GetError());
++    int device = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
++                                           SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
++    if (device < 0) die("SDL virtual controller: %s", SDL_GetError());
++    SDL_GameController *pad = SDL_GameControllerOpen(device);
++    if (!pad) die("SDL virtual controller mapping: %s", SDL_GetError());
++    SDL_Joystick *joystick = SDL_GameControllerGetJoystick(pad);
++    SDL_JoystickSetVirtualButton(joystick, SDL_CONTROLLER_BUTTON_B, 1);
++    SDL_JoystickSetVirtualButton(joystick, SDL_CONTROLLER_BUTTON_START, 1);
++    SDL_JoystickSetVirtualButton(joystick, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 1);
++    SDL_JoystickSetVirtualAxis(joystick, SDL_CONTROLLER_AXIS_LEFTX, 3000);
++    SDL_JoystickSetVirtualAxis(joystick, SDL_CONTROLLER_AXIS_LEFTY, -32768);
++    SDL_JoystickSetVirtualAxis(joystick, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767);
++    SDL_JoystickUpdate();
++    struct controller_state state = sample_controller(pad);
++    if (state.buttons != (DM_BTN_A | DM_BTN_PLUS | DM_BTN_RIGHT | DM_BTN_ZR) ||
++        state.lx != 0 || state.ly != DM_STICK_MAX)
++        die("SDL virtual controller mapping or dead zone mismatch");
++    SDL_JoystickDetachVirtual(device);
++    SDL_JoystickUpdate();
++    if (SDL_GameControllerGetAttached(pad)) die("SDL virtual controller remained attached");
++    SDL_GameControllerClose(pad);
++    SDL_Quit();
++    puts("SDL controller mapping, dead zone and disconnect validated");
++    return 0;
++}
++
++static void read_input(void) {
++    static const struct { SDL_Scancode key; uint64_t button; } key_map[] = {
++        {SDL_SCANCODE_LEFT, DM_BTN_LEFT}, {SDL_SCANCODE_RIGHT, DM_BTN_RIGHT},
++        {SDL_SCANCODE_UP, DM_BTN_UP}, {SDL_SCANCODE_DOWN, DM_BTN_DOWN},
++        {SDL_SCANCODE_X, DM_BTN_A}, {SDL_SCANCODE_Z, DM_BTN_B},
++        {SDL_SCANCODE_S, DM_BTN_X}, {SDL_SCANCODE_A, DM_BTN_Y},
++        {SDL_SCANCODE_Q, DM_BTN_L}, {SDL_SCANCODE_W, DM_BTN_R},
++        {SDL_SCANCODE_RETURN, DM_BTN_PLUS}, {SDL_SCANCODE_RSHIFT, DM_BTN_MINUS},
 +    };
 +    const Uint8 *keys = SDL_GetKeyboardState(NULL);
 +    int focused = SDL_GetKeyboardFocus() == window;
@@ -788,21 +839,24 @@ index 0000000000000000000000000000000000000000..b9a192cc4b20577c5d19174506d4a3e3
 +            if (keys[key_map[i].key]) keyboard |= key_map[i].button;
 +    }
 +    if (controller && focused) {
-+        for (unsigned i = 0; i < sizeof pad_map / sizeof *pad_map; ++i)
-+            if (SDL_GameControllerGetButton(controller, pad_map[i].key)) pad |= pad_map[i].button;
-+        if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384) pad |= DM_BTN_ZL;
-+        if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16384) pad |= DM_BTN_ZR;
-+        guide = SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_GUIDE);
-+        lx = stick_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX));
-+        ly = stick_axis(-SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY));
-+        rx = stick_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX));
-+        ry = stick_axis(-SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY));
++        struct controller_state input = sample_controller(controller);
++        pad = input.buttons;
++        lx = input.lx;
++        ly = input.ly;
++        rx = input.rx;
++        ry = input.ry;
++        guide = input.guide;
 +    }
 +
 +    const uint64_t chord = DM_BTN_PLUS | DM_BTN_MINUS;
 +    int toggle = focused && (keys[SDL_SCANCODE_F1] || guide || (pad & chord) == chord);
 +    uint64_t navigation = keyboard | pad;
 +    if (menu_open) {
++        // Keep Nintendo positions in the game; the desktop menu uses the
++        // standard SDL south-to-confirm/east-to-cancel buttons.
++        navigation = keyboard | (pad & ~(DM_BTN_A | DM_BTN_B));
++        if (pad & DM_BTN_B) navigation |= DM_BTN_A;
++        if (pad & DM_BTN_A) navigation |= DM_BTN_B;
 +        if (lx > 16000) navigation |= DM_BTN_RIGHT;
 +        if (lx < -16000) navigation |= DM_BTN_LEFT;
 +        if (ly > 16000) navigation |= DM_BTN_UP;
