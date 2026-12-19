@@ -258,7 +258,7 @@ index b12880581798f1f335770376b1d00e0e41e9982d..e521affeda3580ae01c54d9b7efb7728
  }
  static VkCommandBuffer g_slot_main_cb(void) { return g_slot[g_cur].main; }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..02b538f0a56ccc953cdc581985b4000716264da7 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..27ad5dac782c51d28349e4b35e4359829e60f85d 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
 @@ -3,7 +3,14 @@
@@ -356,19 +356,19 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..02b538f0a56ccc953cdc581985b40007
  }
 +#if defined(DM_LINUX_DESKTOP)
 +static void ov_linux_panel(const ov_canvas *cv, int state) {
-+    static const char *const labels[] = {"Resume", "Volume", "Show FPS", "Stick dead zone"};
-+    float width = (float)cv->w, height = (float)cv->h, row = height / 6;
++    static const char *const labels[] = {"Resume", "Volume", "Show FPS", "Stick dead zone", "Quit to launcher"};
++    float width = (float)cv->w, height = (float)cv->h, row = height / 7;
 +    int scale = (int)fmaxf(1, floorf(row * 0.04f));
 +    while (scale > 1 && cv_text_w("Arrows / D-pad   A: Select   B: Back", scale) > width * 0.90f) --scale;
 +    cv_rrect(cv, 0, 0, width, height, row * 0.20f, C_BG);
 +    cv_text(cv, width * 0.06f, row * 0.5f, "Game settings", scale, C_ACCENT);
 +    char volume[12], deadzone[12];
-+    snprintf(volume, sizeof volume, "%d%%", state >> 3 & 127);
-+    snprintf(deadzone, sizeof deadzone, "%d%%", state >> 10 & 63);
-+    const char *values[] = {"", volume, state & 4 ? "ON" : "OFF", deadzone};
-+    for (int i = 0; i < 4; ++i) {
++    snprintf(volume, sizeof volume, "%d%%", state >> 4 & 127);
++    snprintf(deadzone, sizeof deadzone, "%d%%", state >> 11 & 63);
++    const char *values[] = {"", volume, state & 8 ? "ON" : "OFF", deadzone, ""};
++    for (int i = 0; i < 5; ++i) {
 +        float top = row * (i + 1);
-+        if (i == (state & 3)) cv_rrect(cv, width * 0.04f, top + row * 0.08f,
++        if (i == (state & 7)) cv_rrect(cv, width * 0.04f, top + row * 0.08f,
 +                                       width * 0.96f, top + row * 0.92f, row * 0.14f, C_HI);
 +        cv_text(cv, width * 0.08f, top + row * 0.5f, labels[i], scale, C_WHITE);
 +        cv_text(cv, width * 0.92f - cv_text_w(values[i], scale),
@@ -632,10 +632,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd14d14e23b
+index 0000000000000000000000000000000000000000..4b6fdc68e0d2abd47f3dca2d5ce70c10564e94cc
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,287 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -695,10 +695,11 @@ index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd1
 +    controller = NULL;
 +    for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
 +        if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
++    if (controller) LOG("SDL controller connected: %s", SDL_GameControllerName(controller));
 +}
 +
 +// Main thread owns selection and input. The renderer reads one atomic snapshot.
-+enum { MENU_RESUME, MENU_VOLUME, MENU_FPS, MENU_DEADZONE, MENU_ROWS };
++enum { MENU_RESUME, MENU_VOLUME, MENU_FPS, MENU_DEADZONE, MENU_QUIT, MENU_ROWS };
 +static atomic_int menu_snapshot = -1;
 +static atomic_int show_fps;
 +static int menu_open, menu_row, volume = 100, deadzone = 15;
@@ -711,7 +712,7 @@ index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd1
 +int dm_overlay_fps(void) { return atomic_load(&show_fps) && dm_menu_state() < 0; }
 +
 +static void publish_menu(void) {
-+    int state = menu_row | (atomic_load(&show_fps) << 2) | (volume << 3) | (deadzone << 10);
++    int state = menu_row | (atomic_load(&show_fps) << 3) | (volume << 4) | (deadzone << 11);
 +    atomic_store(&menu_snapshot, menu_open ? state : -1);
 +    dm_overlay_redraw();
 +}
@@ -747,6 +748,7 @@ index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd1
 +}
 +
 +static void menu_input(uint64_t pressed, int accept, int cancel) {
++    if (accept && menu_row == MENU_QUIT) exit(0);
 +    if (cancel || (accept && menu_row == MENU_RESUME)) {
 +        change_menu_visibility(0);
 +        return;
@@ -893,8 +895,11 @@ index 0000000000000000000000000000000000000000..d2d9458238a16ec58fd8c984b57f5bd1
 +void front_run(void (*guest)(void)) {
 +    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0)
 +        die("SDL initialization: %s", SDL_GetError());
++    const char *mode = getenv("RECOMPLAUNCHER_MODE");
++    Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI;
++    if (mode && !strcmp(mode, "bigpicture")) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 +    window = SDL_CreateWindow(DM_GAME_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-+                              1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI);
++                              1280, 720, flags);
 +    if (!window) die("SDL window: %s", SDL_GetError());
 +    if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, NULL))
 +        die("SDL Vulkan extensions: %s", SDL_GetError());

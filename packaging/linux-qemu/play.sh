@@ -19,12 +19,13 @@ host=$here/dmhost-graphics
 virgl=$b/virgl/usr/bin/virgl_test_server
 render=$b/virgl/usr/lib/virgl_render_server
 for f in "$qemu" "$virgl" "$render" "$host"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
-host_icd=${ALEX_HOST_VK_ICD:-/usr/share/vulkan/icd.d/nvidia_icd.json}
+host_icd=${ALEX_HOST_VK_ICD:-${VK_DRIVER_FILES:-}}
 guest_icd=$b/sysroot/usr/share/vulkan/icd.d/virtio_icd.json
-[[ -r "$host_icd" && -r "$guest_icd" ]] || die "Missing Vulkan driver configuration."
+[[ -r "$guest_icd" ]] || die "Missing bundled Venus Vulkan configuration."
 [[ -n "${DISPLAY:-}" ]] || die "Start from an X11 or XWayland desktop session."
 umask 077
 mkdir -p -- "$d/saves" "$d/cache"
+export XDG_CACHE_HOME="$d/cache"
 exec 9>"$d/run.lock"
 flock -n 9 || die "Another instance is using these saves."
 cd "$d"; ulimit -c 0
@@ -36,7 +37,9 @@ cleanup() {
 }
 trap cleanup EXIT
 export VTEST_SOCKET_NAME="$run/venus.sock" RENDER_SERVER_EXEC_PATH="$render"
-VK_DRIVER_FILES="$host_icd" LD_LIBRARY_PATH="$b/virgl/usr/lib" "$virgl" \
+driver_env=()
+[[ -z "$host_icd" ]] || driver_env=( "VK_DRIVER_FILES=$host_icd" )
+env "${driver_env[@]}" LD_LIBRARY_PATH="$b/virgl/usr/lib" "$virgl" \
   --no-fork --no-virgl --venus --socket-path "$VTEST_SOCKET_NAME" >venus.log 2>&1 9>&- &
 server=$!
 for _ in {1..35}; do [[ -S "$VTEST_SOCKET_NAME" ]] && break; sleep 0.1; done

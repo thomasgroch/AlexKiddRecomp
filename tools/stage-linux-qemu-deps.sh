@@ -37,6 +37,9 @@ done
 [[ -e "$runtime/sysroot/lib/ld-linux-aarch64.so.1" ]] || ln -s usr/lib "$runtime/sysroot/lib"
 test -r "$runtime/sysroot/lib/ld-linux-aarch64.so.1"
 test -r "$runtime/sysroot/usr/share/vulkan/icd.d/virtio_icd.json"
+# base-files supplies the Ubuntu license texts and skeleton directories.
+rmdir "$runtime/sysroot/root"
+chmod -R a+rX "$runtime" "$metadata"
 printf 'Package\tVersion\tArchitecture\n' > "$metadata/ubuntu-packages.tsv"
 for package in "${debs[@]}"; do
     printf '%s\t%s\t%s\n' "$(dpkg-deb -f "$package" Package)" \
