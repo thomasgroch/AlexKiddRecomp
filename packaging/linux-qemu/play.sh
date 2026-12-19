@@ -14,9 +14,11 @@ d=${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-"$HOME/.local/share"}/alex-kidd-recomp
 [[ -d "$game/RomFS" && -d "$game/mods" && -r "$game/shaders.dmsv" ]] ||
   die "Expected RomFS, mods and shaders.dmsv in the selected local folder."
 qemu=$b/tools/usr/bin/qemu-aarch64-static
+host=$here/dmhost-graphics
+[[ -x "$host" ]] || host=$b/dmhost-graphics
 virgl=$b/virgl/usr/bin/virgl_test_server
 render=$b/virgl/usr/lib/virgl_render_server
-for f in "$qemu" "$virgl" "$render" "$b/dmhost-graphics"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
+for f in "$qemu" "$virgl" "$render" "$host"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
 host_icd=${ALEX_HOST_VK_ICD:-/usr/share/vulkan/icd.d/nvidia_icd.json}
 guest_icd=$b/sysroot/usr/share/vulkan/icd.d/virtio_icd.json
 [[ -r "$host_icd" && -r "$guest_icd" ]] || die "Missing Vulkan driver configuration."
@@ -45,4 +47,4 @@ export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pulseaudio}
 export PULSE_SERVER=${PULSE_SERVER:-unix:/run/user/$(id -u)/pulse/native}
 printf 'Game log: %s/game.log\n' "$d"
-"$qemu" -L "$b/sysroot" "$b/dmhost-graphics" "$game/mods" "$@" >game.log 2>&1
+"$qemu" -L "$b/sysroot" "$host" "$game/mods" "$@" >game.log 2>&1

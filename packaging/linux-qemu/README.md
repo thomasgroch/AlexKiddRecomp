@@ -41,4 +41,6 @@ usou o catálogo, não instalou dependências e não acionou o atualizador.
 
 O runtime de referência usa QEMU 8.2.2, sysroot Ubuntu 24.04 ARM64 (glibc
 2.39, SDL2 2.30 e Mesa/Venus 25.2.8), virgl no host e driver NVIDIA.
-Esses binários não acompanham este candidato.
+O artefato `linux-x86-64-qemu-dev` do CI inclui o `dmhost-graphics`
+atual junto ao launcher. O QEMU, o sysroot ARM64 e o Venus continuam
+externos e podem ser fornecidos pelo diretório `ALEX_KIDD_RUNTIME`.

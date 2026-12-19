@@ -7,6 +7,7 @@ on:
       - patches/linux-arm64-desktop.patch
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
+      - packaging/linux-qemu/**
   pull_request:
     paths:
       - .github/workflows/linux-host.yml
@@ -14,6 +15,7 @@ on:
       - patches/linux-arm64-desktop.patch
       - profiles/010025D01221A000/**
       - tools/build-linux-host.py
+      - packaging/linux-qemu/**
   workflow_dispatch:
 
 permissions:
@@ -72,4 +74,17 @@ jobs:
         with:
           name: linux-arm64-desktop
           path: dist/alex-kidd-linux-arm64-desktop.tar.gz
+          if-no-files-found: error
+      - name: Package experimental x86-64 launcher
+        run: |
+          bash -n packaging/linux-qemu/play.sh
+          mkdir -p dist/linux-x86-64-qemu-dev
+          cp packaging/linux-qemu/{play.sh,recomplauncher.json,README.md} dist/linux-x86-64-qemu-dev/
+          cp build/linux-arm64-desktop/dmhost dist/linux-x86-64-qemu-dev/dmhost-graphics
+          cp dist/linux-arm64-headless/LICENSE-* dist/linux-x86-64-qemu-dev/
+          tar -czf dist/alex-kidd-linux-x86-64-qemu-dev.tar.gz -C dist linux-x86-64-qemu-dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86-64-qemu-dev
+          path: dist/alex-kidd-linux-x86-64-qemu-dev.tar.gz
           if-no-files-found: error
