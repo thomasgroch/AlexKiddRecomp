@@ -635,7 +635,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..4b6fdc68e0d2abd47f3dca2d5ce70c10564e94cc
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,291 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -892,6 +892,8 @@ index 0000000000000000000000000000000000000000..4b6fdc68e0d2abd47f3dca2d5ce70c10
 +    return NULL;
 +}
 +
++void controller_bridge_start(void);
++void controller_bridge_update(void);
 +void front_run(void (*guest)(void)) {
 +    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0)
 +        die("SDL initialization: %s", SDL_GetError());
@@ -907,11 +909,13 @@ index 0000000000000000000000000000000000000000..4b6fdc68e0d2abd47f3dca2d5ce70c10
 +    if (!instance_extensions || !SDL_Vulkan_GetInstanceExtensions(window, &extension_count, instance_extensions))
 +        die("SDL Vulkan extensions: %s", SDL_GetError());
 +    vk_init();
++    controller_bridge_start();
 +    choose_controller();
 +    pthread_t thread;
 +    if (pthread_create(&thread, NULL, run_guest, &guest))
 +        die("cannot start guest thread");
 +    while (!atomic_load(&guest_done)) {
++        controller_bridge_update();
 +        SDL_Event event;
 +        while (SDL_PollEvent(&event)) {
 +            if (event.type == SDL_QUIT) exit(0);

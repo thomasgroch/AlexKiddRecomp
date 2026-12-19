@@ -96,9 +96,10 @@ jobs:
           tar -xzf arm-artifact/alex-kidd-linux-arm64-desktop.tar.gz -C "$RUNNER_TEMP/arm"
           docker run --rm --platform linux/amd64 \
             -v "$PWD/tools/stage-linux-qemu-deps.sh:/build.sh:ro" \
+            -v "$PWD/packaging/linux-qemu:/controller:ro" \
             -v "$RUNNER_TEMP/linux-stage:/stage" \
             ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 \
-            /bin/bash /build.sh /stage
+            /bin/bash /build.sh /stage /controller
       - name: Build AppImage and portable tarball
         run: |
           sudo apt-get update -qq

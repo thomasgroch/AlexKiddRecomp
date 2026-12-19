@@ -18,7 +18,7 @@ host=$here/dmhost-graphics
 [[ -x "$host" ]] || host=$b/dmhost-graphics
 virgl=$b/virgl/usr/bin/virgl_test_server
 render=$b/virgl/usr/lib/virgl_render_server
-for f in "$qemu" "$virgl" "$render" "$host"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
+for f in "$qemu" "$virgl" "$render" "$host" "$b/tools/usr/bin/controller-host"; do [[ -x "$f" ]] || die "Missing executable: $f"; done
 host_icd=${ALEX_HOST_VK_ICD:-${VK_DRIVER_FILES:-}}
 guest_icd=$b/sysroot/usr/share/vulkan/icd.d/virtio_icd.json
 [[ -r "$guest_icd" ]] || die "Missing bundled Venus Vulkan configuration."
@@ -31,9 +31,11 @@ flock -n 9 || die "Another instance is using these saves."
 cd "$d"; ulimit -c 0
 run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/alex-kidd-catalog.XXXXXX")
 server=
+controller=
 cleanup() {
   if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
-  rm -f -- "$run/venus.sock"; rmdir -- "$run" 2>/dev/null || true
+  if [[ -n "$controller" ]]; then kill "$controller" 2>/dev/null || true; wait "$controller" 2>/dev/null || true; fi
+  rm -f -- "$run/venus.sock" "$run/controller.sock"; rmdir -- "$run" 2>/dev/null || true
 }
 trap cleanup EXIT
 export VTEST_SOCKET_NAME="$run/venus.sock" RENDER_SERVER_EXEC_PATH="$render"
@@ -58,5 +60,8 @@ else
   export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-pulseaudio}
 fi
 export PULSE_SERVER=${PULSE_SERVER:-unix:/run/user/$(id -u)/pulse/native}
+export ALEX_KIDD_CONTROLLER_SOCKET="$run/controller.sock"
+"$b/tools/usr/bin/controller-host" "$ALEX_KIDD_CONTROLLER_SOCKET" >controller.log 2>&1 9>&- &
+controller=$!
 printf 'Game log: %s/game.log\n' "$d"
 "$qemu" -L "$b/sysroot" "$host" "$game/mods" "$@" >game.log 2>&1

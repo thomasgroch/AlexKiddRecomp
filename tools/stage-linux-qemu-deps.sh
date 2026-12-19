@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Run in an Ubuntu 24.04 amd64 container. The argument is a writable staging directory.
+# Run in Ubuntu 24.04 amd64 with writable staging and the controller sources.
 set -euo pipefail
 root=$(realpath "$1")
+controller_src=$(realpath "$2")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 runtime=$root/runtime
@@ -19,7 +20,7 @@ for pocket in noble noble-updates noble-security; do
 done > /etc/apt/sources.list
 apt-get update -qq
 apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
-    meson ninja-build pkg-config python3 python3-yaml libepoxy-dev libdrm-dev libgbm-dev libegl-dev
+    dpkg-dev make meson ninja-build pkg-config python3 python3-yaml libepoxy-dev libdrm-dev libgbm-dev libegl-dev
 apt-get download qemu-user-static:amd64
 qemu=$(printf '%s\n' qemu-user-static_*_amd64.deb)
 dpkg-deb -x "$qemu" qemu
@@ -66,6 +67,23 @@ for package in "${debs[@]}"; do
 done | sort -u > "$metadata/ubuntu-source-packages.txt"
 mapfile -t sources < "$metadata/ubuntu-source-packages.txt"
 apt-get source --print-uris --only-source "${sources[@]}" > "$metadata/ubuntu-source-uris.txt"
+
+# Build native SDL with only its input backend, keeping host-side dependencies small.
+sdl_version=$(dpkg-deb -f /var/cache/apt/archives/libsdl2-2.0-0_*_arm64.deb Version)
+apt-get source --only-source "libsdl2=$sdl_version"
+sdl_source=$(realpath libsdl2-*/)
+mkdir sdl-host
+(
+    cd sdl-host
+    "$sdl_source/configure" --disable-shared --enable-static \
+        --disable-video --disable-audio --disable-render --disable-haptic \
+        --disable-sensor --disable-power
+    make -j2
+    gcc -O2 -Wall -Wextra -Iinclude -I"$sdl_source/include" \
+        "$controller_src/controller-host.c" build/.libs/libSDL2.a -o "$runtime/tools/usr/bin/controller-host" \
+        -lm -ldl -pthread
+)
+cp "$sdl_source/LICENSE.txt" "$metadata/LICENSE-SDL2"
 
 archive=https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/1.3.0/virglrenderer-1.3.0.tar.gz
 curl -fLsS --retry 3 "$archive" -o virglrenderer.tar.gz

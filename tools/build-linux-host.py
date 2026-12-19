@@ -58,7 +58,8 @@ def main():
         c_flags += shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True))
         libraries += shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2"], text=True))
         source_patterns.append("android/gfx_vk*.c")
-        platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c"]
+        bridge = Path(__file__).resolve().parents[1] / "packaging/linux-qemu/controller-guest.c"
+        platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c", bridge]
         for shader in sorted((dm / "android/shaders").glob("*.*")):
             spv = out / (shader.name + ".spv")
             subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", shader, "-o", spv], check=True)
