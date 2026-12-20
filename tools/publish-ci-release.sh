@@ -30,11 +30,24 @@ Builds do commit [${sha:0:7}](https://github.com/$repo/commit/$sha). [CI](https:
 
 Linux ARM64 e macOS ARM64 incluem hosts de desenvolvimento.
 NOTES
-    gh release create "$tag" --repo "$repo" --target "$sha" --draft \
-        --title "Alex Kidd Recomp $tag" --notes-file "$notes"
-    release_id=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id")
+    release_id=$(gh api --method POST "repos/$repo/releases" \
+        -f tag_name="$tag" -f target_commitish="$sha" -f name="Alex Kidd Recomp $tag" \
+        -F body="@$notes" -F draft=true --jq .id)
 fi
 test -n "$release_id"
+
+# The tag lookup can lag behind the draft creation response.
+for attempt in 1 2 3 4 5 6; do
+    visible_id=$(gh release view "$tag" --repo "$repo" --json databaseId --jq .databaseId 2>/dev/null || true)
+    if [[ "$visible_id" == "$release_id" ]]; then
+        break
+    fi
+    sleep "$attempt"
+done
+if [[ "$visible_id" != "$release_id" ]]; then
+    printf 'Draft %s (%s) is not yet visible by tag\n' "$tag" "$release_id" >&2
+    exit 1
+fi
 
 mkdir -p release-assets
 name=AlexKiddRecomp-v$version

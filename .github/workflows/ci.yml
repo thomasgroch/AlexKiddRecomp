@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, port/linux-arm64-runtime]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
