@@ -31,4 +31,7 @@ cp "$nx/dm/android/tools/shader_vk.py" "$out/dm/android/tools/"
 cp -a "$repo/profiles" "$out/"
 dotnet publish "$nx/dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj" --configuration Release \
   --runtime linux-x64 --self-contained true --output "$out/translator"
+dotnet_root=${DOTNET_ROOT:-$(dirname "$(realpath "$(command -v dotnet)")")}
+cp "$dotnet_root/LICENSE.txt" "$out/translator/LICENSE-dotnet.txt"
+cp "$dotnet_root/ThirdPartyNotices.txt" "$out/translator/ThirdPartyNotices-dotnet.txt"
 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$out/translator/dmsh_xlate" --source-sha
