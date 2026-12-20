@@ -39,23 +39,33 @@ fornece ao jogar.
 
 ## ⚙️ Ajustes e desempenho
 
-O jogo abre em **tela cheia**. Pressione **Esc**, **Guide** ou **Start + Select**
+O jogo abre em **tela cheia, com enquadramento 16:9** por padrão. Pressione **Esc**, **Guide** ou **Start + Select**
 para abrir os ajustes. Troque de aba com **L/R** no controle ou
 **Page Up/Page Down** no teclado. O direcional navega, **A** confirma
 e **B** ou **Esc** volta ao jogo. O controle compatível com SDL é
 detectado automaticamente, inclusive ao conectar durante a sessão.
 **F1** continua disponível como atalho alternativo.
 
-- **Display** ajusta tela cheia, tamanho da janela, apresentação Vulkan,
-  escala da imagem, filtro de saída e contador de FPS.
+- **Display** oferece os presets **Balanced**, **Performance** e **Quality**,
+  tela cheia, tamanhos de janela de 720p a 2160p e escala 16:9, inteira ou esticada.
+- **Graphics** ajusta apresentação Vulkan, filtro de saída, anisotropia e
+  contador de FPS. O filtro anisotrópico usa até 8× em texturas compatíveis,
+  de acordo com o limite da GPU.
 - **Audio** ajusta volume em passos de 5% e silencia sem perder o volume.
 - **Controls** ajusta a zona morta, o mapeamento A/B/X/Y por posição ou
   letra e a inversão vertical dos analógicos. Também restaura os padrões
   e fecha o jogo.
 
-Os ajustes ficam no diretório de dados. A v0.4.0 lê as preferências da
-v0.3.0. A escala inteira usa o maior múltiplo que cabe na tela e mantém
-a proporção em telas menores que a imagem original.
+Os ajustes ficam no diretório de dados e a v0.5.0 reaproveita as preferências
+das versões anteriores. A escala inteira usa o maior múltiplo que cabe
+na tela e mantém a proporção em telas menores que a imagem original.
+
+**Quality** seleciona 2160p no modo janela, filtro linear e anisotropia.
+**Performance** seleciona 720p, filtro nearest e apresentação imediata
+quando disponível. **Balanced** usa 720p, filtro linear e apresentação
+automática. Em tela cheia, a resolução de saída acompanha a sessão gráfica.
+Para usar 4K em tela cheia, configure a sessão gráfica em 3840 × 2160.
+A escala de saída usa a imagem renderizada na resolução original do jogo.
 
 **Auto** prefere Vulkan mailbox quando o driver oferece esse modo e usa
 VSync como alternativa. **Low latency** pede apresentação imediata (que
