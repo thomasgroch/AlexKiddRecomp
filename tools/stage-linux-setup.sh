@@ -31,4 +31,4 @@ cp "$nx/dm/android/tools/shader_vk.py" "$out/dm/android/tools/"
 cp -a "$repo/profiles" "$out/"
 dotnet publish "$nx/dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj" --configuration Release \
   --runtime linux-x64 --self-contained true --output "$out/translator"
-DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$out/translator/dmsh_xlate" source-sha
+DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$out/translator/dmsh_xlate" --source-sha
