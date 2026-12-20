@@ -7,7 +7,7 @@
   <description>
     <p>Run the experimental Linux port using QEMU, Vulkan graphics and controller support. The runtime requires locally prepared game data from your copy of the Nintendo Switch release.</p>
   </description>
-  <launchable type="desktop-id">AlexKiddRecomp.desktop</launchable>
+  <launchable type="desktop-id">xyz.thomasdev.AlexKiddRecomp.desktop</launchable>
   <url type="homepage">https://github.com/thomasgroch/AlexKiddRecomp</url>
   <url type="bugtracker">https://github.com/thomasgroch/AlexKiddRecomp/issues</url>
 </component>
