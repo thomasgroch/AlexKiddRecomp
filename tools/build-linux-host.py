@@ -70,7 +70,7 @@ def main():
         source_patterns.append("android/gfx_vk*.c")
         bridge = linux_package / "controller-guest.c"
         platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c",
-                             dm / "linux/menu_x11.c", bridge]
+                             dm / "linux/menu_x11.c", dm / "linux/ultrawide.c", bridge]
         libraries += ["-lastcenc", "-lstdc++", "-lX11"]
         for shader in sorted((dm / "android/shaders").glob("*.*")):
             spv = out / (shader.name + ".spv")

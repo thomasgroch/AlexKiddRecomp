@@ -26,6 +26,18 @@
       "{input:game}"
     ]
   },
+  "settings": [
+    {
+      "id": "camera-aspect",
+      "label": "Enquadramento da câmera",
+      "help": "21:9 experimental amplia a área renderizada do jogo no Linux. Use a escala Fit e reinicie o jogo ao trocar.",
+      "in": "args",
+      "choices": [
+        { "label": "Original (16:9)", "args": [] },
+        { "label": "Ultrawide (21:9 experimental)", "args": ["--ultrawide"] }
+      ]
+    }
+  ],
   "saves": [
     "{data}/saves"
   ],

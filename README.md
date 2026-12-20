@@ -33,8 +33,8 @@ com Vulkan encaminhado à GPU do computador. Leia os
 
 O menu oferece 16:10, 16:9, 21:9, 32:9 e 48:9, com opções para manter a
 proporção, recortar ou esticar a imagem. Em X11/XWayland, **Span displays**
-pode ocupar uma fileira de monitores contíguos e alinhados. A saída usa o
-enquadramento original da câmera. O menu gráfico também oferece presets,
+pode ocupar uma fileira de monitores contíguos e alinhados. O [modo de câmera ultrawide experimental](packaging/linux-qemu/README.md#câmera-ultrawide-experimental-no-linux)
+amplia a área de jogo em 21:9 no Linux. O menu gráfico também oferece presets,
 saída de até 4K, apresentação Vulkan e anisotropia em GPUs compatíveis.
 
 ## Compilação e plataformas

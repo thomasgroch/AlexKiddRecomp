@@ -9,6 +9,10 @@ if [[ -f "$1" && "${1##*/}" == shaders.dmsv ]]; then
 fi
 [[ -d "$1" ]] || die "Select the prepared folder, or its shaders.dmsv helper file."
 game=$(realpath -- "$1"); shift
+if [[ "${1:-}" == --ultrawide ]]; then
+  export ALEX_KIDD_ULTRAWIDE=1
+  shift
+fi
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 b=${ALEX_KIDD_RUNTIME:-"$here/runtime"}
 [[ -d "$b" ]] || die "Missing experimental Linux runtime: $b"

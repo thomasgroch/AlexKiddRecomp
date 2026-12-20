@@ -67,6 +67,24 @@ detectado automaticamente, inclusive ao conectar durante a sessão.
   letra e a inversão vertical dos analógicos. Também restaura os padrões
   e fecha o jogo.
 
+### Câmera ultrawide experimental no Linux
+
+No RecompLauncher, selecione **Enquadramento da câmera → Ultrawide
+(21:9 experimental)** antes de jogar. Em execução direta, passe
+`--ultrawide` depois do caminho da pasta preparada.
+
+```sh
+./AlexKiddRecomp-v0.7.0-Linux-x86_64.AppImage /caminho/Linux-Recomp --ultrawide
+```
+
+Use **Display → Scaling → Fit** e **Output aspect → Auto** no menu do jogo.
+O modo amplia a área que a câmera renderiza em 21:9 e mantém a proporção
+da imagem. A área interna da imagem é 1890×810, e a janela pode apresentá-la
+em resoluções de saída maiores. Telas com outra proporção podem ter barras.
+Os dados da cópia original da versão Switch 1.1.0 são usados diretamente.
+O modo é experimental e pode expor limites do cenário ou de animações
+projetadas para 16:9.
+
 No X11, o menu desenha a seleção sem esperar um novo quadro do jogo.
 Os ajustes ficam no diretório de dados e a v0.6.0 reaproveita as preferências
 das versões anteriores. A escala inteira usa o maior múltiplo que cabe

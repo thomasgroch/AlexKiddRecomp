@@ -1051,6 +1051,21 @@ index 7a52c136d0a57bdd08490a9ac203da22e38bdc87..8066ba1018fb86496b944f90586c8bc6
      if (d->out[i].pic && d->out[i].frm) memcpy(p, d->out[i].frm, need);
      else { memset(p, 16, (size_t)stride * slice); memset(p + (size_t)stride * slice, 128, need - (size_t)stride * slice); }
      G.set_range(buf, 0, (int)need);
+diff --git a/nxnative/dm/host/loader.c b/nxnative/dm/host/loader.c
+index 3ba993b30fae9c8e95458d39c508943f4b830ce5..19a5ce7abd7d53be14b8d988f489133a031404ef 100644
+--- a/nxnative/dm/host/loader.c
++++ b/nxnative/dm/host/loader.c
+@@ -602,6 +602,10 @@ static uint8_t *slurp(const char *path, size_t *n) {
+ static void map_image(module_t *m, const char *dir) {
+     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
+     size_t sz; uint8_t *raw = slurp(path, &sz);
++#if defined(DM_LINUX_DESKTOP)
++    void linux_apply_ultrawide(const module_t *, uint8_t *, size_t);
++    linux_apply_ultrawide(m, raw, sz);
++#endif
+     if (m->patch_off < 0) {
+         // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)
+         uint64_t pre = (uint64_t)-m->patch_off, fl = m->file_image_len;
 diff --git a/nxnative/dm/host/main.c b/nxnative/dm/host/main.c
 index 030992b09906e7f2f7866462c658305ac2affb21..cbd7c9144df16ed1af77e498b3a4a0b340e46eab 100644
 --- a/nxnative/dm/host/main.c
@@ -1205,10 +1220,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..038a83c1c86361ba29fd53df6aa400de3145c9cb
+index 0000000000000000000000000000000000000000..869e935082ee8af971d514a50096902106737328
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,575 @@
+@@ -0,0 +1,577 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <math.h>
@@ -1344,7 +1359,9 @@ index 0000000000000000000000000000000000000000..038a83c1c86361ba29fd53df6aa400de
 +static void apply_window_size(void) {
 +    if (display_mode != DISPLAY_WINDOW) return;
 +    int x, y;
-+    linux_aspect_ratio(linux_output_aspect(), &x, &y);
++    int aspect = linux_output_aspect();
++    if (aspect == ASPECT_AUTO && linux_ultrawide_requested()) aspect = ASPECT_21_9;
++    linux_aspect_ratio(aspect, &x, &y);
 +    int height = window_heights[window_size], width = height * x / y;
 +    int display = SDL_GetWindowDisplayIndex(window);
 +    SDL_Rect bounds;
@@ -1922,12 +1939,74 @@ index 0000000000000000000000000000000000000000..bb3fd98aabdc4cbf16099b2b5c6b6b7a
 +    if (!atomic_exchange(&active, 1)) XMapRaised(menu.display, menu.panel);
 +    XFlush(menu.display);
 +}
+diff --git a/nxnative/dm/linux/ultrawide.c b/nxnative/dm/linux/ultrawide.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..750b4f1c5cc711ca512d6c5603e06ef04f083bce
+--- /dev/null
++++ b/nxnative/dm/linux/ultrawide.c
+@@ -0,0 +1,56 @@
++#include "dm.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++int linux_ultrawide_requested(void) {
++    const char *value = getenv("ALEX_KIDD_ULTRAWIDE");
++    return value && !strcmp(value, "1");
++}
++
++#define MOV_W(reg, value) (0x52800000u | ((uint32_t)(value) << 5) | (reg))
++
++void linux_apply_ultrawide(const module_t *module, uint8_t *image, size_t size) {
++    if (strcmp(module->name, "main") || !linux_ultrawide_requested()) return;
++    if (strcmp(module->build_id, "4a14c2625f66db488f452158a51b3e2c"))
++        die("Ultrawide requires the prepared Linux modules for Switch 1.1.0 (v65536)");
++
++    // Switch Unity keeps a 1920x1080 swapchain. Render and present a 21:9
++    // viewport inside that allocation, so the camera receives a real aspect.
++    enum { width = 1890, height = 810 };
++    static const struct {
++        size_t offset;
++        uint32_t expected;
++        uint32_t replacement;
++    } edits[] = {
++        // ScreenManager's initial render dimensions.
++        {0x2703bc, MOV_W(9, 1280), MOV_W(9, width)},
++        {0x2703c0, MOV_W(10, 720), MOV_W(10, height)},
++        // Keep the same viewport when Unity applies a display-mode or resolution change.
++        {0x27065c, 0x2a0203f4, MOV_W(20, height)},
++        {0x270660, 0x2a0103f5, MOV_W(21, width)},
++        // The Unity Switch defaults for handheld, docked and boost modes.
++        {0x5b5e74, MOV_W(23, 1280), MOV_W(23, width)},
++        {0x5b5e78, MOV_W(22, 720), MOV_W(22, height)},
++        {0x5b5f14, 0x32190fe8, MOV_W(8, width)},
++        {0x5b5f18, MOV_W(9, 1080), MOV_W(9, height)},
++        {0x5b5f30, 0x32190fe8, MOV_W(8, width)},
++        {0x5b5f38, MOV_W(8, 1080), MOV_W(8, height)},
++        // UIProjectionScaler.LateUpdate: use the screen dimensions directly.
++        {0x1464610, 0x2d430660, 0x1400000c},
++        // PixelPerfectCamera: keep vertical pixel scaling, disable horizontal crop.
++        {0x19e98c0, 0x39409800, 0x2a1f03e0},
++    };
++    for (size_t i = 0; i < sizeof(edits) / sizeof(edits[0]); ++i) {
++        uint32_t instruction;
++        size_t offset = edits[i].offset;
++        if (offset + sizeof(instruction) > size || offset + sizeof(instruction) > module->text_end)
++            die("Ultrawide patch offset is outside main text: %#zx", offset);
++        memcpy(&instruction, image + offset, sizeof(instruction));
++        if (instruction != edits[i].expected)
++            die("Ultrawide patch expected different main code at %#zx", offset);
++    }
++    for (size_t i = 0; i < sizeof(edits) / sizeof(edits[0]); ++i)
++        memcpy(image + edits[i].offset, &edits[i].replacement, sizeof(edits[i].replacement));
++    LOG("Ultrawide camera enabled: %dx%d", width, height);
++}
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..da0963aec3dd95c290227bd2a6472dffb7f8905e
+index 0000000000000000000000000000000000000000..3453f4eeabd7942724285bdd7e8c5035b3276eab
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,75 @@
 +#pragma once
 +
 +#include <vulkan/vulkan_core.h>
@@ -1985,6 +2064,7 @@ index 0000000000000000000000000000000000000000..da0963aec3dd95c290227bd2a6472dff
 +int linux_menu_uses_x11(void);
 +void linux_raster_menu(uint8_t *pixels, int width, int height, int state);
 +int linux_output_aspect(void);
++int linux_ultrawide_requested(void);
 +
 +int linux_aniso_override(void);
 +void linux_invalidate_samplers(void);
