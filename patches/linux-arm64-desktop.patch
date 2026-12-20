@@ -1108,12 +1108,13 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..be0cbedf397baba76d01079f1bec3d4045ddf8aa
+index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90f7a804b7
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,476 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
++#include <math.h>
 +#include <stdatomic.h>
 +#include <unistd.h>
 +#include "hle.h"
@@ -1239,7 +1240,25 @@ index 0000000000000000000000000000000000000000..be0cbedf397baba76d01079f1bec3d40
 +}
 +
 +static void apply_window_size(void) {
-+    if (!fullscreen) SDL_SetWindowSize(window, window_widths[window_size], window_heights[window_size]);
++    if (fullscreen) return;
++    int width = window_widths[window_size], height = window_heights[window_size];
++    int display = SDL_GetWindowDisplayIndex(window);
++    SDL_Rect bounds;
++    if (display >= 0 && SDL_GetDisplayUsableBounds(display, &bounds) == 0) {
++        int top, left, bottom, right;
++        if (SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) == 0) {
++            bounds.w -= left + right;
++            bounds.h -= top + bottom;
++        }
++        if (bounds.w > 0 && bounds.h > 0) {
++            float scale = fminf(1.0f, fminf((float)bounds.w / width, (float)bounds.h / height));
++            width = (int)(width * scale);
++            height = (int)(height * scale);
++        }
++    }
++    SDL_SetWindowSize(window, width, height);
++    if (display >= 0)
++        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
 +}
 +
 +static void set_fullscreen(int value) {
@@ -1539,6 +1558,7 @@ index 0000000000000000000000000000000000000000..be0cbedf397baba76d01079f1bec3d40
 +                                  window_widths[window_size], window_heights[window_size], flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP);
 +    }
 +    if (!window) die("SDL window: %s", SDL_GetError());
++    apply_window_size();
 +    LOG("SDL video backend %s, display %s", SDL_GetCurrentVideoDriver(), fullscreen ? "fullscreen" : "windowed");
 +    if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, NULL))
 +        die("SDL Vulkan extensions: %s", SDL_GetError());

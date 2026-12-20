@@ -63,7 +63,8 @@ na tela e mantém a proporção em telas menores que a imagem original.
 **Quality** seleciona 2160p no modo janela, filtro linear e anisotropia.
 **Performance** seleciona 720p, filtro nearest e apresentação imediata
 quando disponível. **Balanced** usa 720p, filtro linear e apresentação
-automática. Em tela cheia, a resolução de saída acompanha a sessão gráfica.
+automática. A janela é centralizada e tem tamanho limitado à área útil da tela.
+Em tela cheia, a resolução de saída acompanha a sessão gráfica.
 Para usar 4K em tela cheia, configure a sessão gráfica em 3840 × 2160.
 A escala de saída usa a imagem renderizada na resolução original do jogo.
 
