@@ -1,9 +1,8 @@
-# Linux x86-64 nativo e RecompLauncher
+# Pesquisa de execução nativa x86-64
 
-**Status: sem release nativo.** O port que já chega à primeira fase executa
-`dmhost` e os módulos ARM64 em QEMU. A RTX 3060 recebe Vulkan via Venus,
-mas isso não torna nativo o código do jogo. A branch Linux não substitui
-o port Android, o manifesto da raiz ou o fluxo de releases dele.
+O [AppImage publicado](../packaging/linux-qemu/README.md) roda o host e os
+módulos ARM64 via QEMU. Este documento acompanha um protótipo separado
+para traduzir os módulos para x86-64 e executá-los diretamente.
 
 ## Trabalho ainda necessário
 
@@ -43,29 +42,17 @@ host, isolamento dos dados locais por thread (TLS), operações de pilha,
 branches e rejeição de acesso fora da memória. Instruções desconhecidas
 falham explicitamente.
 
-Isso prova uma ponte mínima, não a compatibilidade do jogo. Faltam carregar
-e relocacionar os módulos reais, mapear a memória do guest, implementar
-os pontos em que o guest chama o runtime e cobrir as instruções reais
-observadas. O pacote do RecompLauncher continua aguardando o teste da
-primeira fase sem QEMU.
+A ponte executa o programa sintético. Para executar o jogo ainda é
+necessário carregar e relocar os módulos reais, mapear a memória do
+guest, ligar as chamadas ao runtime e cobrir as instruções utilizadas.
 
-## Preparação do catálogo (não publica)
+## Empacotamento do protótipo
 
 ```sh
 python3 tools/package-linux-x86-64.py --runtime /caminho/alexkidd \
   --version 1.0.0 --license /caminho/LICENSE
 ```
 
-A ferramenta verifica o cabeçalho ELF x86-64 e só coloca no tar o
-executável, manifesto, script e licenças selecionadas. A verificação do
-ELF não comprova execução nativa do jogo: o teste da fase sem QEMU é
-obrigatório. Saves e cache ficam em `RECOMPLAUNCHER_DATA` e não no pacote.
-
-Use **Settings → Developers → Developer tools → Add a build** em uma
-instalação limpa. Teste jogar e manter o save ao atualizar. Quando houver
-um build pronto, publique um release estável no GitHub e [envie a entrada
-Linux separada](https://recomplauncher.com/submit?lang=pt-BR), com o padrão
-`AlexKiddRecomp-v*-Linux-x86_64.tar.xz`. A listagem depende do catálogo.
-Para os usuários que habilitaram atualização automática, cada versão
-reconhecida com o mesmo padrão poderá aparecer após a verificação do
-catálogo. Veja o [SDK oficial](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md).
+O script valida o cabeçalho ELF x86-64 e inclui executável, manifesto,
+script e licenças. O CI testa esse contrato com um ELF sintético.
+O catálogo público usa o AppImage do runtime QEMU.

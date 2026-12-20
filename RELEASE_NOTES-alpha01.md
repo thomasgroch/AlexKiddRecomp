@@ -1,5 +1,7 @@
 # Alex Kidd in Miracle World DX — Release alpha01 (rascunho)
 
+> Registro histórico do port Android de CowKillers. Veja o [guia atual do fork](README.md).
+
 > **Rascunho para auditoria — release ainda NÃO publicada.**
 
 ## O que é

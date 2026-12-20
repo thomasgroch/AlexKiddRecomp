@@ -20,7 +20,7 @@ python3 tools/build-linux-host.py nx2android
 ## Testar com seu próprio dump
 
 Use o ExeFS e a RomFS da atualização 1.1.0 (v65536) extraídos localmente
-pelo porter, conforme o guia de build Android. Defina `EXTRACT` como o
+pelo porter, conforme o [guia de compilação Android](android-arm64.md). Defina `EXTRACT` como o
 diretório `010025D01221A000_build/extract/v65536` da sua cópia e execute os
 comandos no mesmo ambiente Python usado pelo porter.
 
@@ -64,46 +64,18 @@ botões de ação, Enter é Plus e Shift direito é Minus. O primeiro controle
 compatível com SDL2 é detectado ao conectar. A saída de áudio PCM usa
 o dispositivo padrão do SDL2. O alvo também roda com `DM_AUDIO=0`.
 
-**Linux x86-64.** O executável do CI é ARM64. O teste em x86-64 usa
-`qemu-aarch64`, um sysroot ARM64 com SDL2 e Vulkan, e o driver Vulkan
-software Mesa lavapipe. Essa configuração é experimental e o replay
-gráfico pode ficar abaixo da velocidade necessária para jogar.
+## Validação e distribuição
 
-### Verificação em x86-64 com a GPU do host
+O GitHub Actions compila as variantes ARM64 com e sem janela. A variante
+gráfica tem testes de inicialização Vulkan e de mapeamento e desconexão
+de controle SDL. O binário registra versão e commit no rodapé dos ajustes.
 
-O executável e os módulos do jogo continuam ARM64. No devworkstation
-(Ryzen 7 5700X / RTX 3060) o QEMU user-mode executa o código ARM64; o driver
-Virtio-GPU Venus encaminha Vulkan para a GPU física. O teste usa Xvfb,
-áudio silencioso e saves separados. Não é um release x86-64 nativo.
+No pacote x86-64, QEMU user-mode executa o binário e os módulos ARM64.
+Venus encaminha o Vulkan para a GPU do host. Os testes do AppImage incluem
+RTX 3060, X11/Xvfb, dados 1.1.0, entrada simulada e saves isolados. O
+[guia do pacote x86-64](../packaging/linux-qemu/README.md) documenta
+instalação, controles, proporções e atualizações.
 
-Com um diretório de runtime já montado (binário `dmhost-graphics`, `mods`,
-`RomFS`, `shaders.dmsv`, sysroot ARM64 com o ICD Virtio e os binários do QEMU
-e virgl), execute:
-
-```sh
-bash tools/smoke-linux-x86-64.sh /tmp/alexkidd-runtime 45
-```
-
-Os logs e capturas ficam no diretório temporário informado. O código de saída
-zero confirma que houve renderização e encerramento limpo no tempo previsto;
-não certifica o gameplay. Use `ALEX_SMOKE_FRAMES` para escolher capturas e
-`ALEX_SMOKE_KEYS` para o roteiro opcional de entrada do runtime.
-
-Em 18/12/2026, com save vazio, o menu aceitou Enter/X; foi possível iniciar
-`New Game`, pular a história com Z e avançar o diálogo, mover e saltar na
-primeira fase via teclado. As capturas confirmaram a mudança de posição.
-O movimento ainda sofre engasgos: a janela medida em torno do quadro 1500
-teve p50 de 49,7 ms (~20 FPS); o log mostra cópias volumosas de buffers para
-a GPU e ausência de suporte ao formato ASTC no teste. Faltam confirmar
-controle físico, áudio audível e estabilidade nas outras fases.
-
-## Menu e controle
-
-Abra os ajustes durante o jogo com **F1**, **Guide** ou **Start + Select**.
-O menu pausa o jogo e pode ser operado pelas setas, pelo direcional ou
-pelo analógico esquerdo. Use **X/Enter** no teclado ou o botão inferior
-do controle para confirmar. **Esc/Z** ou o botão direito volta ao jogo. Esquerda/direita alteram volume, contador de FPS e
-zona morta. O launcher conserva os ajustes no arquivo `settings.cfg` do diretório de
-dados. O menu inclui tela cheia/janela, seleção do modo de apresentação
-e restauração dos padrões. Um controle conectado durante o jogo é detectado
-pela SDL2.
+O nome do artefato ARM64 no CI é `linux-arm64-desktop`. Para iniciar com
+o artefato, use o comando de execução acima com o caminho do seu
+`dmhost` e das bibliotecas gráficas instaladas.

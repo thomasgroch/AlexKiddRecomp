@@ -1,5 +1,7 @@
 # Alex Kidd in Miracle World DX — Release launcher-0.2
 
+> Registro histórico do port Android de CowKillers. Veja o [guia atual do fork](README.md).
+
 ## Asset
 
 - `AlexKiddInMiracleWorldDx-launcher-v18.apk`

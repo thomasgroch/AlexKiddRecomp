@@ -1,5 +1,7 @@
 # Alex Kidd in Miracle World DX — Release alpha02
 
+> Registro histórico do port Android de CowKillers. Veja o [guia atual do fork](README.md).
+
 ## O que é
 
 Segundo alpha público do port experimental de Alex Kidd in Miracle

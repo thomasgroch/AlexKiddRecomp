@@ -57,7 +57,8 @@ detectado automaticamente, inclusive ao conectar durante a sessão.
 - **Span displays** usa uma janela sem bordas que ocupa uma fileira
   horizontal de monitores contíguos, alinhados e com a mesma altura
   no X11. É possível usar **48:9** em uma área de três monitores 16:9.
-  A saída parte do enquadramento original da câmera do jogo.
+  A saída parte do enquadramento original da câmera do jogo. A opção
+  **Crop** pode cortar elementos do HUD.
 - **Graphics** ajusta apresentação Vulkan, filtro de saída, anisotropia e
   contador de FPS. O filtro anisotrópico usa até 8× em texturas compatíveis,
   de acordo com o limite da GPU.
@@ -66,6 +67,7 @@ detectado automaticamente, inclusive ao conectar durante a sessão.
   letra e a inversão vertical dos analógicos. Também restaura os padrões
   e fecha o jogo.
 
+No X11, o menu desenha a seleção sem esperar um novo quadro do jogo.
 Os ajustes ficam no diretório de dados e a v0.6.0 reaproveita as preferências
 das versões anteriores. A escala inteira usa o maior múltiplo que cabe
 na tela e mantém a proporção em telas menores que a imagem original.

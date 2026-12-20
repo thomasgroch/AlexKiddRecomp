@@ -1,5 +1,7 @@
 # Alex Kidd in Miracle World DX — Release launcher-0.1
 
+> Registro histórico do port Android de CowKillers. Veja o [guia atual do fork](README.md).
+
 ## O que é
 
 Primeira versão numerada do launcher do port experimental de Alex

@@ -1,4 +1,15 @@
-# Patch Hide/Show do editor de layout
+# Patches dos runtimes
+
+| Patch | Uso |
+| --- | --- |
+| `linux-arm64-headless.patch` | Loader e serviços para diagnóstico ARM64. |
+| `linux-arm64-desktop.patch` | Janela SDL, Vulkan, áudio, controles e menu Linux. Aplicado depois do patch headless. |
+| `hide.patch` | Editor de layout Android com Hide/Show, do port de CowKillers. |
+
+O CI aplica os patches ao commit `ba7499a1256cfc1bce1ddfbb0c00efd5f1893407`
+do nx2android. Veja os [passos de compilação Linux](../docs/linux-arm64.md).
+
+## Hide/Show no editor Android
 
 `hide.patch` é o diff exato das modificações locais do host nx2android
 que acrescentam o Hide/Show ao editor de layout. Ele toca **somente**
@@ -8,7 +19,7 @@ estes 3 arquivos:
 - `nxnative/dm/android/gfx_vk_present.c`
 - `nxnative/dm/android/overlay_layout.h`
 
-## O que o patch faz
+### Comportamento
 
 - Barra do editor ganha **Hide** (toggle do controle selecionado) e
   **Show all** (traz todos de volta).
@@ -18,7 +29,7 @@ estes 3 arquivos:
   `hidden=<layout>,<controle>`, por layout.
 - **Reset** limpa posições, tamanhos e escondidos.
 
-## Como aplicar
+### Aplicação
 
 Na raiz do clone do nx2android (v0.2.0, HEAD `ba7499a`):
 
@@ -34,7 +45,7 @@ qualquer outro arquivo modificado, não continue — o patch não é esse.
 O patch foi testado aplicando limpo (`git apply --check` + `git apply`)
 num clone limpo em `ba7499a`, antes da publicação.
 
-## Sem o patch
+### Build original
 
 O APK builda normalmente a partir do nx2android limpo, mas **sem o
 Hide**: o editor continua sendo só mover/redimensionar, e não há como

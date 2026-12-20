@@ -1,7 +1,9 @@
-# Host macOS ARM64
+# Host de desenvolvimento macOS ARM64
 
-Este executável de desenvolvimento roda os módulos do jogo reescritos para
-`DM_TARGET=apple` em um Mac Apple Silicon. A preparação local da RomFS e
-dos shaders Metal requer o dump do jogador e o Metal Toolchain. Veja
-[modo Mac do nxnative](https://github.com/seedds/nxnative/blob/main/docs/development.md#a-mac-only-build-for-development).
-O menu SDL desta branch usa o backend Vulkan do Linux.
+O CI gera um artefato para Apple Silicon com o alvo `DM_TARGET=apple`.
+Para preparar a RomFS local e os shaders Metal, use seu dump, a versão
+1.1.0 do jogo e o Metal Toolchain do Xcode. Consulte os passos de
+[build Mac no nxnative](https://github.com/seedds/nxnative/blob/main/docs/development.md#a-mac-only-build-for-development).
+
+O artefato é de desenvolvimento. A instalação pelo RecompLauncher e o
+menu desta versão são documentados no [guia Linux](../packaging/linux-qemu/README.md).
