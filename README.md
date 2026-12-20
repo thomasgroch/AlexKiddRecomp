@@ -25,8 +25,8 @@ O port original, o patch Hide/Show e as capturas são de
    `RomFS/`, `mods/` para Linux ARM64 e `shaders.dmsv`.
 3. 📂 No RecompLauncher, selecione a pasta **`Linux-Recomp/`**. No Wolf
    use o caminho dessa pasta acessível dentro da sessão.
-4. ⚙️ O jogo abre em tela cheia. Use **F1**, **Guide** ou **Start + Select**
-   para acessar os ajustes.
+4. ⚙️ O jogo abre em tela cheia. A partir da v0.4.1, use **Esc**, **Guide**
+   ou **Start + Select** para acessar os ajustes.
 
 Confira a estrutura completa da pasta e os requisitos no
 [guia rápido Linux](https://github.com/thomasgroch/AlexKiddRecomp/blob/port/linux-arm64-runtime/packaging/linux-qemu/README.md). Consulte o
