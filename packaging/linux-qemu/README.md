@@ -75,3 +75,19 @@ fonte correspondentes. As licenças do sysroot ficam em
 As fontes do QEMU empacotado ficam em `licenses/qemu-source-uris.txt`.
 As fontes do Venus estão em `licenses/virglrenderer-source.txt`.
 O inicializador do AppImage vem do [type2-runtime](https://github.com/AppImage/type2-runtime).
+
+## Atualizações pelo RecompLauncher
+
+Mantenha o padrão `AlexKiddRecomp-*-Linux-x86_64.AppImage` nas releases
+Linux do fork. A ficha usa esse padrão para localizar o AppImage.
+
+O aplicativo atualiza a instalação quando o catálogo aprova a versão e
+a atualização automática está ligada. No Wolf, abra **Settings → Updates**
+para conferir a opção global ou **Manage → Update automatically** para
+conferir a configuração do Alex Kidd. Um link de download novo na página
+do jogo pode aparecer antes de o catálogo usado pelo aplicativo oferecer
+a mesma versão para atualização.
+
+Os saves e os ajustes ficam em `RECOMPLAUNCHER_DATA`, separados dos
+arquivos que a atualização substitui. O AppImage usa o atualizador
+do RecompLauncher quando é instalado por ele.
