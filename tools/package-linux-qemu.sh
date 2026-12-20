@@ -16,11 +16,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app=$work/AppDir
 mkdir -p "$app"
-cp -a "$stage"/{runtime,licenses} "$app/"
+cp -a "$stage"/{runtime,licenses,setup} "$app/"
 install -m 755 "$arm/dmhost" "$app/dmhost-graphics"
 cp "$arm"/LICENSE-* "$app/licenses/"
 install -m 755 "$template/play.sh" "$app/play.sh"
-cp "$template"/{README.md,recomplauncher.json,alexkiddrecomp.png} "$app/"
+cp "$template"/{README.md,alexkiddrecomp.png} "$repo/recomplauncher.json" "$app/"
 desktop_id=xyz.thomasdev.AlexKiddRecomp
 install -Dm644 "$template/AlexKiddRecomp.desktop" "$app/usr/share/applications/$desktop_id.desktop"
 ln -s "usr/share/applications/$desktop_id.desktop" "$app/$desktop_id.desktop"

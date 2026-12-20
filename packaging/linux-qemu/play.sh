@@ -2,28 +2,52 @@
 # Launch the experimental Linux build; host components and player data are separate.
 set -euo pipefail
 die(){ printf '%s\n' "$*" >&2; exit 2; }
+bad_game(){
+  [[ "${RECOMPLAUNCHER:-}" == 1 ]] || die "$@"
+  printf '%s\n' "$*" >&2
+  exit 64
+}
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || die "Requires Linux x86-64."
-[[ $# -ge 1 && -e "$1" ]] || die "Select the prepared Linux-Recomp folder for your Switch 1.1.0 dump."
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [[ "${1:-}" == --prepare ]]; then
+  shift
+  setup=$here/setup
+  export PYTHONPATH="$setup/site" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+  exec "$setup/python/bin/python3" -B "$setup/prepare.py" "$@"
+fi
+d=${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-"$HOME/.local/share"}/alex-kidd-recomp-qemu}
+[[ "$d" == /* ]] || die "Expected an absolute data path."
+selected=
+if [[ "${1:-}" == --play-prepared ]]; then
+  shift
+  [[ -n "${RECOMPLAUNCHER_DATA:-}" ]] || die "The launcher needs to provide its data directory."
+  umask 077
+  mkdir -p -- "$d"
+  exec 9>>"$d/run.lock"
+  flock -n 9 || die "Another instance is using these saves."
+  IFS= read -r -d '' selected < "$d/prepared.path" ||
+    bad_game "Run Easy Setup to select the .nup or prepared Linux-Recomp folder."
+  [[ "$selected" == /* ]] || selected=$d/$selected
+  set -- "$selected" "$@"
+fi
+[[ $# -ge 1 && -e "$1" ]] || bad_game "Select the prepared Linux-Recomp folder for your Switch 1.1.0 dump."
 if [[ -f "$1" && "${1##*/}" == shaders.dmsv ]]; then
   set -- "$(dirname -- "$1")" "${@:2}"
 fi
-[[ -d "$1" ]] || die "Select the prepared folder, or its shaders.dmsv helper file."
+[[ -d "$1" ]] || bad_game "Select the prepared folder, or its shaders.dmsv helper file."
 game=$(realpath -- "$1"); shift
 if [[ "${1:-}" == --ultrawide ]]; then
   export ALEX_KIDD_ULTRAWIDE=1
   shift
 fi
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 b=${ALEX_KIDD_RUNTIME:-"$here/runtime"}
 [[ -d "$b" ]] || die "Missing experimental Linux runtime: $b"
 b=$(realpath -- "$b")
-d=${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-"$HOME/.local/share"}/alex-kidd-recomp-qemu}
-[[ "$d" == /* ]] || die "Expected an absolute data path."
-[[ -d "$game/RomFS" && -d "$game/mods" && -r "$game/shaders.dmsv" ]] ||
-  die "The selected folder must contain RomFS/, mods/, and shaders.dmsv from Switch 1.1.0."
+[[ -d "$game/RomFS" && -d "$game/mods" && -f "$game/shaders.dmsv" && -r "$game/shaders.dmsv" ]] ||
+  bad_game "The selected folder must contain RomFS/, mods/, and shaders.dmsv from Switch 1.1.0."
 for module in main subsdk0 sdk; do
-  [[ -s "$game/mods/$module.patched.bin" ]] ||
-    die "Missing mods/$module.patched.bin. Prepare the Switch 1.1.0 modules for Linux ARM64."
+  [[ -f "$game/mods/$module.patched.bin" && -s "$game/mods/$module.patched.bin" ]] ||
+    bad_game "Missing mods/$module.patched.bin. Prepare the Switch 1.1.0 modules for Linux ARM64."
 done
 qemu=$b/tools/usr/bin/qemu-aarch64-static
 host=$here/dmhost-graphics
@@ -38,8 +62,10 @@ guest_icd=$b/sysroot/usr/share/vulkan/icd.d/virtio_icd.json
 umask 077
 mkdir -p -- "$d/saves" "$d/cache"
 export XDG_CACHE_HOME="$d/cache"
-exec 9>"$d/run.lock"
-flock -n 9 || die "Another instance is using these saves."
+if [[ -z "$selected" ]]; then
+  exec 9>>"$d/run.lock"
+  flock -n 9 || die "Another instance is using these saves."
+fi
 cd "$d"; ulimit -c 0
 run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/alex-kidd-catalog.XXXXXX")
 server=
@@ -67,6 +93,11 @@ export DM_VK_NEON_COPY=${DM_VK_NEON_COPY:-1}
 export QEMU_CPU=${QEMU_CPU:-neoverse-n1}
 export DM_ROOT="$d" DM_ROMFS="$game/RomFS" DM_VK_SHADERS="$game/shaders.dmsv"
 export DM_SAVE="$d/saves" DM_TEMP="$d/cache"
+if [[ -n "${RECOMPLAUNCHER_DATA:-}" ]]; then
+  # The guest adds suffixes to DM_TEMP for its cache and system-data directories.
+  export DM_TEMP="$d/cache/guest"
+  mkdir -p -- "$DM_TEMP"
+fi
 audio_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 if [[ -S "$audio_runtime/${PIPEWIRE_REMOTE:-pipewire-0}" ]]; then
   export XDG_RUNTIME_DIR="$audio_runtime"

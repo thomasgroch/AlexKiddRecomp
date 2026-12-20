@@ -1,4 +1,5 @@
 {
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Alex Kidd Recomp (Linux x86-64)",
   "repo": "thomasgroch/AlexKiddRecomp",
@@ -6,6 +7,7 @@
     {
       "id": "game",
       "label": "Pasta local preparada do jogo (RomFS e dados para o runtime)",
+      "role": "game",
       "formats": [
         {
           "type": "folder"
@@ -20,5 +22,8 @@
     "args": [
       "{input:game}"
     ]
-  }
+  },
+  "saves": [
+    "{data}/saves"
+  ]
 }

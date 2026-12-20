@@ -1,6 +1,81 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Alex Kidd Recomp",
-  "repo": "thomasgroch/AlexKiddRecomp"
+  "name": "Alex Kidd Recomp (Linux · QEMU experimental)",
+  "repo": "thomasgroch/AlexKiddRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Seu jogo Switch 1.1.0 (.nup ou pasta Linux-Recomp)",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["nup"]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "role": "game",
+      "check": {
+        "file": "shaders.dmsv"
+      },
+      "help": "Selecione o .nup com o jogo base e a atualização 1.1.0 (v65536), ou a pasta já preparada com RomFS/, mods/ e shaders.dmsv."
+    }
+  ],
+  "start": {
+    "program": [
+      "AlexKiddRecomp-Linux-x86_64.AppImage",
+      "play.sh"
+    ],
+    "args": [
+      "--play-prepared"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "AlexKiddRecomp-Linux-x86_64.AppImage",
+      "play.sh"
+    ],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Verificar e preparar os dados do jogo",
+    "done": ["{data}/prepared.path"],
+    "keeps_copy": true
+  },
+  "settings": [
+    {
+      "id": "camera-aspect",
+      "label": "Enquadramento da câmera",
+      "help": "21:9 experimental amplia a área renderizada do jogo no Linux. Use a escala Fit e reinicie o jogo ao trocar.",
+      "in": "args",
+      "choices": [
+        { "label": "Original (16:9)", "args": [] },
+        { "label": "Ultrawide (21:9 experimental)", "args": ["--ultrawide"] }
+      ]
+    }
+  ],
+  "saves": [
+    "{data}/saves",
+    "{data}/settings.cfg"
+  ],
+  "folders": {
+    "game": [
+      {"path": "{data}", "if": "{data}/prepared.path"}
+    ],
+    "logs": [
+      {"path": "{data}"}
+    ]
+  },
+  "exit_codes": {
+    "64": "Execute a configuração novamente com o .nup ou com a pasta Linux-Recomp da versão Switch 1.1.0."
+  },
+  "system": {
+    "linux": {
+      "glibc": "2.39",
+      "graphics": {
+        "vulkan": "1.3"
+      }
+    },
+    "notes": "Requer Linux x86-64 com glibc 2.39, sessão X11 ou XWayland e um driver Vulkan compatível com Venus."
+  }
 }

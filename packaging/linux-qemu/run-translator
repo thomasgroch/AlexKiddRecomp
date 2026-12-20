@@ -1,0 +1,3 @@
+#!/bin/sh
+# shader_vk.py passes the translator path as the first argument.
+exec "$@"

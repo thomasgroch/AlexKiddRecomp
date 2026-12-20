@@ -9,6 +9,15 @@ as bibliotecas ARM64 incluídas para enviar áudio ao host.
 
 ## 🎮 Guia rápido
 
+No RecompLauncher, selecione um **`.nup` sem criptografia** com o jogo base
+e a atualização **1.1.0 (v65536)**. A preparação verifica os identificadores
+dos módulos ExeFS e a integridade dos arquivos extraídos. Ela monta a RomFS,
+prepara os módulos para Linux ARM64 e gera os shaders Vulkan localmente.
+Os dados preparados ficam em `recompdata/prepared/` e são reutilizados
+ao jogar ou atualizar. Reserve espaço para a RomFS e os arquivos gerados.
+
+Se já tiver os dados preparados, use a mesma pasta `Linux-Recomp` de antes:
+
 1. 🎮 Use sua própria cópia de **Alex Kidd in Miracle World DX para Nintendo
    Switch**, com a atualização **1.1.0 (v65536)**. O NSP do jogo base e o NSP
    da atualização são as fontes para preparar os dados.
@@ -132,5 +141,8 @@ do jogo pode aparecer antes de o catálogo usado pelo aplicativo oferecer
 a mesma versão para atualização.
 
 Os saves e os ajustes ficam em `RECOMPLAUNCHER_DATA`, separados dos
-arquivos que a atualização substitui. O AppImage usa o atualizador
-do RecompLauncher quando é instalado por ele.
+arquivos que a atualização substitui. O launcher inclui o arquivo
+`settings.cfg` e a pasta `saves/` nos backups. Os logs `game.log`,
+`venus.log` e `controller.log` ficam no mesmo diretório de dados.
+Fora do launcher, o pacote usa `$XDG_DATA_HOME/alex-kidd-recomp-qemu`
+ou `~/.local/share/alex-kidd-recomp-qemu`.

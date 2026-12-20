@@ -9,14 +9,17 @@ com o RecompLauncher. O port Android original é de CowKillers.
 [RecompLauncher](https://recomplauncher.com/game/alexkiddrecomp) ·
 [Reportar problemas](https://github.com/thomasgroch/AlexKiddRecomp/issues)
 
+<a href="https://recomplauncher.com/game/alexkiddrecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ## 🎮 Como jogar no Linux
 
-1. **Use sua cópia do Switch** com a atualização **1.1.0 (v65536)**.
-2. **Prepare a pasta `Linux-Recomp`** com `RomFS/`, `mods/` para Linux ARM64
-   e `shaders.dmsv`. Siga o [guia de preparação](docs/linux-arm64.md).
-3. **Selecione a pasta inteira** quando o RecompLauncher pedir os dados.
-   No Wolf, use o caminho da pasta que a sessão consegue acessar.
-4. **Abra os ajustes** com **Esc**, **Guide** ou **Start + Select**. Use **X**
+1. **Selecione seu arquivo `.nup`** com o jogo base do Switch e a atualização
+   **1.1.0 (v65536)**. O RecompLauncher verifica a versão e prepara os dados
+   do jogo para Linux.
+2. **Se já tiver uma pasta `Linux-Recomp`**, selecione a pasta inteira com
+   `RomFS/`, `mods/` para Linux ARM64 e `shaders.dmsv`. No Wolf, use um
+   caminho que a sessão consiga acessar.
+3. **Abra os ajustes** com **Esc**, **Guide** ou **Start + Select**. Use **X**
    no canto superior para voltar ao jogo. A aba **About** mostra os créditos
    e tem a opção **Quit to launcher**. O rodapé mostra versão e commit.
 
