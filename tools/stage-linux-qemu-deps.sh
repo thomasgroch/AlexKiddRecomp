@@ -35,7 +35,7 @@ printf '%s\n' \
     "$qemu_pool/qemu_10.0.13%2Bds.orig.tar.xz" \
     "$qemu_pool/qemu_$qemu_version.debian.tar.xz" > "$metadata/qemu-source-uris.txt"
 apt-get -y --download-only --no-install-recommends install \
-    libc6:arm64 libsdl2-2.0-0:arm64 libvulkan1:arm64 mesa-vulkan-drivers:arm64
+    libc6:arm64 libsdl2-2.0-0:arm64 libvulkan1:arm64 mesa-vulkan-drivers:arm64 libastcenc5d:arm64
 # SDL's PipeWire driver also needs the client-rt.conf shipped by pipewire-bin.
 apt-get download base-files:arm64 pipewire-bin:arm64 libpipewire-0.3-0t64:arm64 \
     libpipewire-0.3-common libpipewire-0.3-modules:arm64 libspa-0.2-modules:arm64 \

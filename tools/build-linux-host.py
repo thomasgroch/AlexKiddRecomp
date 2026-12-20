@@ -60,6 +60,7 @@ def main():
         source_patterns.append("android/gfx_vk*.c")
         bridge = Path(__file__).resolve().parents[1] / "packaging/linux-qemu/controller-guest.c"
         platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c", bridge]
+        libraries += ["-lastcenc", "-lstdc++"]
         for shader in sorted((dm / "android/shaders").glob("*.*")):
             spv = out / (shader.name + ".spv")
             subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", shader, "-o", spv], check=True)
@@ -100,6 +101,10 @@ def main():
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         objects = list(pool.map(compile_source, sources))
+    if args.desktop:
+        astc_obj = objects_dir / "astc-decode.o"
+        subprocess.run([*cc, "-O2", "-std=c++17", "-c", bridge.with_name("astc-decode.cpp"), "-o", astc_obj], check=True)
+        objects.append(astc_obj)
     subprocess.run([*cc, "-o", out / "dmhost", *objects, *libraries], check=True)
 
 

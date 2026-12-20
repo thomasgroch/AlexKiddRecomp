@@ -1,5 +1,5 @@
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
-index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d29236eba 100644
+index 4bdef7a7374095d5cea60b7510be4b9f816593c2..b266a6097b034da80b50ba75b9cab5cb651014f2 100644
 --- a/nxnative/dm/android/gfx_vk.h
 +++ b/nxnative/dm/android/gfx_vk.h
 @@ -4,10 +4,22 @@
@@ -43,8 +43,17 @@ index 4bdef7a7374095d5cea60b7510be4b9f816593c2..ed673763a227c925a2a7f1660abba98d
      X(vkCreateQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \
+@@ -82,7 +94,7 @@ uint64_t vk_fence_done(void);   // the highest submission fence the GPU has comp
+ // dec: a BC format the device lacks, decoded on the CPU (gfx_vk_tex.c bc_decode) into vk, dbpp bytes a texel; bw, bh and bpb stay the guest's blocks
+ typedef struct { VkFormat vk; VkComponentMapping swz; uint8_t kind; uint8_t depth, stencil, compressed, is_int, is_sint, bw, bh, bpb, dec, dbpp; } vkfmt_t;
+ const vkfmt_t *vk_fmt(int nvn_format);   // NULL when the format has no Vulkan counterpart on this device
+-void vk_bc_decode(const vkfmt_t *f, const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, uint32_t z, uint8_t *dst);   // (f->dec) gfx_vk_tex.c bc_decode
++void vk_decode_texture(const vkfmt_t *f, const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, uint32_t z, uint8_t *dst);   // (f->dec) gfx_vk_tex.c bc_decode
+ typedef struct vkimg vkimg_t;
+ struct vkimg {
+     VkImageUsageFlags usage; VkImageCreateFlags cflags;   // as created (an imageless framebuffer names them)
 diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
-index b12880581798f1f335770376b1d00e0e41e9982d..3b0cd4ca9942ad49eb0150cb45634065dbe17c96 100644
+index b12880581798f1f335770376b1d00e0e41e9982d..187829e37ce6664cdd739d973c6a9562296dd42c 100644
 --- a/nxnative/dm/android/gfx_vk_core.c
 +++ b/nxnative/dm/android/gfx_vk_core.c
 @@ -10,7 +10,12 @@
@@ -125,6 +134,15 @@ index b12880581798f1f335770376b1d00e0e41e9982d..3b0cd4ca9942ad49eb0150cb45634065
                            "VK_EXT_robustness2", "VK_EXT_depth_clip_control", "VK_EXT_provoking_vertex", "VK_EXT_index_type_uint8", "VK_EXT_transform_feedback",
                            "VK_GOOGLE_display_timing"};
      const char *on[64]; uint32_t non = 0;
+@@ -160,7 +195,7 @@ void vk_init(void) {
+     V.has_dtiming = has_ext(ex, ne, "VK_GOOGLE_display_timing");   // frame pacing on the display (gfx_vk_present.c pace_*)
+     V.has_bc = ff.features.textureCompressionBC; V.has_astc = ff.features.textureCompressionASTC_LDR; V.has_gs = ff.features.geometryShader;
+     { const char *e = getenv("DM_VK_X_BC_CPU"); if (e && atoi(e)) V.has_bc = 0; }   // (start-up) BC textures decoded on the CPU as on a device without them (gfx_vk_tex.c bc_decode)
+-    V.max_aniso = V.props.limits.maxSamplerAnisotropy;
++    V.max_aniso = ff.features.samplerAnisotropy ? V.props.limits.maxSamplerAnisotropy : 1.0f;
+     // enable: everything the shaders may use that the device has
+     VkPhysicalDeviceFeatures en = ff.features; en.robustBufferAccess = 0; en.shaderFloat64 = 0;
+     f12.bufferDeviceAddressCaptureReplay = 0; f12.bufferDeviceAddressMultiDevice = 0;
 @@ -216,6 +251,7 @@ static uint32_t g_pool_gen;   // bumped under the write lock when a pool is adde
  static uint16_t g_pool_ord[MAXPOOL];
  static int pool_ord_cmp(const void *a, const void *b) { uint64_t x = g_pool[*(const uint16_t *)a].lo, y = g_pool[*(const uint16_t *)b].lo; return x < y ? -1 : x > y; }
@@ -405,8 +423,29 @@ index b12880581798f1f335770376b1d00e0e41e9982d..3b0cd4ca9942ad49eb0150cb45634065
          for (int i = 0; i < c->n; i++) {
              post_op *o = &c->ops[i];
              if (o->kind == 1) { if (o->mode == 1) *o->val += o->v; else *o->val = o->v; continue; }
+diff --git a/nxnative/dm/android/gfx_vk_exec.c b/nxnative/dm/android/gfx_vk_exec.c
+index 31f05dbfab048cbf67b5beab83465a27f7dd848f..8b30a52421a1c2cf20cc8dccebb962f9711ba8cd 100644
+--- a/nxnative/dm/android/gfx_vk_exec.c
++++ b/nxnative/dm/android/gfx_vk_exec.c
+@@ -1539,12 +1539,12 @@ static void copy_b2t(const p_copy_b2t *c, int to_texture) {
+     VkBufferImageCopy r = {o, rowlen, imgh, sub_of(im, &c->view, c->has_view, c->r.zoffset), {c->r.xoffset, c->r.yoffset, layered ? 0 : c->r.zoffset},
+                            {(uint32_t)c->r.width, (uint32_t)(c->r.height ? c->r.height : 1), layered ? 1 : (uint32_t)depth}};
+     if (layered) r.imageSubresource.layerCount = (uint32_t)depth;
+-    if (f->dec) {   // a BC format the device lacks (gfx_vk_tex.c bc_decode): the blocks decoded on the CPU from the buffer's memory as the replay reaches the copy
+-        if (!to_texture) { VKRED_ONCE(71, "copy of a BC texture decoded on the CPU into a buffer: skipped"); return; }
++    if (f->dec) {   // a compressed format the device lacks: the blocks decoded on the CPU from the buffer's memory as the replay reaches the copy
++        if (!to_texture) { VKRED_ONCE(71, "copy of a texture decoded on the CPU into a buffer: skipped"); return; }
+         uint32_t w = (uint32_t)c->r.width, h = (uint32_t)(c->r.height ? c->r.height : 1), nz = (uint32_t)depth;
+-        size_t pitch = S.row_stride > 0 ? (size_t)S.row_stride : (size_t)((w + 3) / 4) * f->bpb, slice = S.image_stride > 0 ? (size_t)S.image_stride : pitch * ((h + 3) / 4), out = (size_t)w * h * f->dbpp;
++        size_t pitch = S.row_stride > 0 ? (size_t)S.row_stride : (size_t)((w + bw - 1) / bw) * f->bpb, slice = S.image_stride > 0 ? (size_t)S.image_stride : pitch * ((h + bh - 1) / bh), out = (size_t)w * h * f->dbpp;
+         VkBuffer sb; VkDeviceSize so; uint8_t *p = vk_scratch(out * nz, 16, &sb, &so);
+-        for (uint32_t z = 0; z < nz; z++) vk_bc_decode(f, (const uint8_t *)(uintptr_t)c->src + z * slice, pitch, w, h, 1, p + z * out);
++        for (uint32_t z = 0; z < nz; z++) vk_decode_texture(f, (const uint8_t *)(uintptr_t)c->src + z * slice, pitch, w, h, 1, p + z * out);
+         b = sb; r.bufferOffset = so; r.bufferRowLength = 0; r.bufferImageHeight = 0;
+     }
+     if (g_watch_off >= 0) { char w[96]; snprintf(w, sizeof w, "buffer copy %s (buffer %#llx, %dx%d)", to_texture ? "destination" : "source", (unsigned long long)c->src, c->r.width, c->r.height); vk_watch(im, w); }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d01849024 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0faed3552 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
 @@ -3,7 +3,14 @@
@@ -530,7 +569,13 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
      g_nsimg = 8; vkGetSwapchainImagesKHR(V.dev, g_swap, &g_nsimg, g_simg);
      for (uint32_t i = 0; i < g_nsimg; i++) { VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, g_simg[i], VK_IMAGE_VIEW_TYPE_2D, g_sfmt, {0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
          VKCHK(vkCreateImageView(V.dev, &vi, NULL, &g_sview[i])); }
-@@ -136,6 +202,14 @@ static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler sam
+@@ -131,11 +197,19 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImage
+ enum { SP_DISC = OV_N, SP_BLACK, SP_WHITE, SP_ACCENT, SP_N };   // (black, white, accent: solid blocks, the dimming and the layout editor's frames)
+ #define OV_FPS_CHARS "0123456789 FPS-"
+ static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler samp; VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkDescriptorPool pool; VkDescriptorSet set;
+-                VkPipeline pipe; VkFormat pfmt; uint32_t w, h, sh, pw, ph, gh, gs; VkBuffer up; VkDeviceMemory upm; uint8_t *px; int uploaded, panel, lay, cver; float sp[SP_N][4];
++                VkPipeline pipe; VkFormat pfmt; uint32_t w, h, sh, pw, ph, gh, gs; VkBuffer up; VkDeviceMemory upm; uint8_t *px; int uploaded, panel, lay, cver; uint32_t upload_slot; float sp[SP_N][4];
+                 VkRenderPass rp; VkFramebuffer fb[8]; VkImageView fbview[8]; VkExtent2D fbext[8]; } g_ov;
  static struct { const ov_theme *t; VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; VkBuffer up; VkDeviceMemory upm; uint32_t upk; int ready; } g_tt[2];   // per layout
  // Without dynamic rendering (a Vulkan 1.1 / 1.2 device, V.has_dynrender) the overlay draws in a render pass object over the swapchain image: one pass for the swapchain's
  // format (load and store, the image already in COLOR_ATTACHMENT_OPTIMAL), and a framebuffer per swapchain image, made again when its view or the extent changes
@@ -545,38 +590,43 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
  static VkRenderPass ov_rp(void) {
      static VkFormat fmt; if (g_ov.rp && fmt == g_sfmt) return g_ov.rp;
      if (g_ov.rp) { vkDestroyRenderPass(V.dev, g_ov.rp, NULL); g_ov.rp = VK_NULL_HANDLE; }   // the swapchain's format changed (g_want); swap_destroy dropped its framebuffers
-@@ -398,13 +472,58 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
+@@ -398,13 +472,63 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
          if (q->style == OVS_TITLE) cv_rrect(cv, r[0], r[1] + rh - 1, r[0] + rw, r[1] + rh, 0.5f, C_LINE);
      }
  }
 +#if defined(DM_LINUX_DESKTOP)
 +static void ov_linux_panel(const ov_canvas *cv, int state) {
-+    static const char *const labels[] = {"Resume", "Display", "Window size", "Presentation", "Scaling",
-+        "Output filter", "Show FPS", "Volume", "Mute", "Stick dead zone", "Face buttons", "Invert stick Y",
-+        "Restore defaults", "Quit to launcher"};
-+    static const char *const tabs[] = {"Display", "Audio", "Controls"};
++    static const char *const labels[] = {"Resume", "Video preset", "Display", "Window size", "Scaling",
++        "Presentation", "Output filter", "Anisotropic filter", "Show FPS", "Volume", "Mute",
++        "Stick dead zone", "Face buttons", "Invert stick Y", "Restore defaults", "Quit to launcher"};
++    static const char *const tabs[] = {"Display", "Graphics", "Audio", "Controls"};
 +    static const char *const modes[] = {"Auto", "Low latency", "VSync"};
-+    static const char *const sizes[] = {"1280x720", "1600x900", "1920x1080"};
-+    static const char *const scales[] = {"Fit", "Integer", "Stretch"};
++    static const char *const sizes[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
++    static const char *const scales[] = {"Fit 16:9", "Integer", "Stretch"};
++    static const char *const presets[] = {"Balanced", "Performance", "Quality", "Custom"};
 +    const char *footer = "L/R or PgUp/PgDn: Tabs";
 +    int selected = state & 15, tab = linux_menu_tab(selected);
-+    float width = (float)cv->w, height = (float)cv->h, row = height / 10;
++    float width = (float)cv->w, height = (float)cv->h, row = height / 9;
 +    int scale = (int)fmaxf(1, floorf(row * 0.04f));
 +    while (scale > 1 && cv_text_w(footer, scale) > width * 0.9f) --scale;
 +    cv_rrect(cv, 0, 0, width, height, row * 0.20f, C_BG);
-+    for (int i = 0; i < 3; ++i) {
-+        float left = width * i / 3.0f;
-+        cv_text(cv, left + (width / 3 - cv_text_w(tabs[i], scale)) / 2,
++    for (int i = 0; i < 4; ++i) {
++        float left = width * i / 4.0f;
++        cv_text(cv, left + (width / 4 - cv_text_w(tabs[i], scale)) / 2,
 +                row * 0.5f, tabs[i], scale, i == tab ? C_ACCENT : C_DIM);
 +    }
 +    char volume[12], deadzone[12];
 +    snprintf(volume, sizeof volume, "%d%%", state >> 5 & 127);
 +    snprintf(deadzone, sizeof deadzone, "%d%%", state >> 12 & 63);
-+    const char *values[] = {"", state & (1 << 18) ? "Fullscreen" : "Windowed", sizes[state >> 21 & 3],
-+        modes[state >> 19 & 3], scales[state >> 23 & 3], state & (1 << 25) ? "Nearest" : "Linear",
++    int size = ((state >> 21) & 3) | (((state >> 29) & 1) << 2);
++    int present = state >> 19 & 3, scaling = state >> 23 & 3;
++    int nearest = !!(state & (1 << 25)), aniso = state >> 30 & 1;
++    const char *values[] = {"", presets[linux_video_preset(size, present, scaling, nearest, aniso)],
++        state & (1 << 18) ? "Fullscreen" : "Windowed", sizes[size], scales[scaling], modes[present],
++        nearest ? "Nearest" : "Linear", aniso ? (V.max_aniso > 1 ? "Up to 8x" : "Unavailable") : "Game default",
 +        state & 16 ? "ON" : "OFF", volume, state & (1 << 26) ? "ON" : "OFF", deadzone,
 +        state & (1 << 27) ? "By label" : "By position", state & (1 << 28) ? "ON" : "OFF", "", ""};
-+    int first = linux_menu_start(tab), last = tab == 2 ? MENU_ROWS : linux_menu_start(tab + 1);
++    int first = linux_menu_start(tab), last = linux_menu_start(tab + 1);
 +    for (int i = first; i < last; ++i) {
 +        float top = row * (i - first + 1);
 +        if (i == selected) cv_rrect(cv, width * 0.04f, top + row * 0.08f,
@@ -604,7 +654,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
  }
  static void ov_raster(uint8_t *px, uint32_t w, uint32_t h, uint32_t sh) {
      memset(px, 0, (size_t)w * (h + sh) * 4);
-@@ -502,8 +621,12 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
+@@ -502,8 +626,12 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
  static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {
      float W = (float)g_sext.width, H = (float)g_sext.height, op = dm_overlay_opacity();
      struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); int64_t now = (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
@@ -617,7 +667,33 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
      float bx = g_ov.sp[SP_BLACK][0], by = g_ov.sp[SP_BLACK][1];
      if (menu >= 0 && !edit) {   // paused: the frame dimmed, the panel, and the menu button (which closes it)
          ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.55f);
-@@ -727,13 +850,25 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
+@@ -653,8 +781,10 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+     }
+     uint32_t y0 = 0, rows = g_ov.h + g_ov.sh + g_ov.ph + g_ov.gh;   // the rows to upload
+     if (g_ov.uploaded && menu >= 0 && menu != g_ov.panel) {   // only the panel, after the last copy out of the buffer has run
+-        VkFence f[8]; uint32_t n = 0; for (uint32_t i = 0; i < 8; i++) if (i != k) f[n++] = g_pfence[i];
+-        vkWaitForFences(V.dev, n, f, 1, 1000000000ull);
++        // Only the submission that last copied from this mapped buffer matters.
++        if (k != g_ov.upload_slot &&
++            vkWaitForFences(V.dev, 1, &g_pfence[g_ov.upload_slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
++            return 0;
+         y0 = g_ov.h + g_ov.sh; rows = g_ov.ph; g_ov.uploaded = 0;
+     }
+     if (menu >= 0 && menu != g_ov.panel) { ov_panel(menu); g_ov.panel = menu; }
+@@ -662,10 +792,11 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+         VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, y0 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, g_ov.img, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+-        VkBufferImageCopy c = {(VkDeviceSize)y0 * g_ov.w * 4, g_ov.w, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, (int32_t)y0, 0}, {g_ov.w, rows, 1}};
++        VkBufferImageCopy c = {(VkDeviceSize)y0 * g_ov.w * 4, g_ov.w, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, (int32_t)y0, 0}, {y0 ? g_ov.pw : g_ov.w, rows, 1}};
+         vkCmdCopyBufferToImage(cb, g_ov.up, g_ov.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+         b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT; b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
++        g_ov.upload_slot = k;
+         g_ov.uploaded = 1;
+     }
+     return 1;
+@@ -727,13 +858,25 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
      vk_img_barrier_all(cb);   // after everything submitted before on this queue
      barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
      VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -646,7 +722,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
      VkImageLayout lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
      int ovm = dm_overlay_visible(), menu = dm_menu_state(), fps = dm_overlay_fps();
      if ((ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx))) {   // without dynamic rendering, only with the image's framebuffer
-@@ -845,15 +980,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+@@ -845,15 +988,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
      pthread_mutex_unlock(&g_pq_mu);
      return n;
  }
@@ -666,6 +742,123 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..e5f09c6051ceafb6e48b654e2bd5cc0d
      uint64_t n = ++g_presents;
      // without display times (no VK_GOOGLE_display_timing, no window, or none came back) the hand-over time stands in, as before: the governor's late check needs readings
      { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded); struct timespec ts; if (!disp) clock_gettime(CLOCK_MONOTONIC, &ts);
+diff --git a/nxnative/dm/android/gfx_vk_tex.c b/nxnative/dm/android/gfx_vk_tex.c
+index 0d0f43b1868f7e2e4c76ec40809755c5eb90ab6d..56fa361ba0367849b5074caacab2ce1a62ab9e37 100644
+--- a/nxnative/dm/android/gfx_vk_tex.c
++++ b/nxnative/dm/android/gfx_vk_tex.c
+@@ -5,6 +5,9 @@
+ //   dirty-page tracker saw a write to its pages; any other texture is the GPU's (render targets, images), filled only by GPU work.
+ //   Version 1 keeps every image in VK_IMAGE_LAYOUT_GENERAL after its first use, ordered by whole-pipeline barriers.
+ #include "gfx_vk.h"
++#if defined(DM_LINUX_DESKTOP)
++#include "window_sdl.h"
++#endif
+ #include "nvn_tex.h"
+ #include "../gfx/tex/nvn_deswizzle.h"
+ #include "nvn_hmap.h"
+@@ -99,7 +102,24 @@ static void bc_decode(const vkfmt_t *f, const uint8_t *src, size_t pitch, uint32
+         for (uint32_t r = 0; r < ch; r++) memcpy(dst + ((size_t)s * h + y0 + r) * row + (size_t)x0 * f->dbpp, t + r * 4 * f->dbpp, (size_t)cw * f->dbpp);
+     }
+ }
+-void vk_bc_decode(const vkfmt_t *f, const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, uint32_t z, uint8_t *dst) { bc_decode(f, src, pitch, w, h, z, dst); }
++#if defined(DM_LINUX_DESKTOP)
++enum { DEC_ASTC = 12 };
++bool linux_decode_astc(unsigned bw, unsigned bh, bool srgb, const uint8_t *src,
++                       size_t pitch, uint32_t w, uint32_t h, uint32_t z, uint8_t *dst);
++#endif
++void vk_decode_texture(const vkfmt_t *f, const uint8_t *src, size_t pitch,
++                       uint32_t w, uint32_t h, uint32_t z, uint8_t *dst) {
++#if defined(DM_LINUX_DESKTOP)
++    if (f->dec == DEC_ASTC) {
++        if (!linux_decode_astc(f->bw, f->bh, f->vk == VK_FORMAT_R8G8B8A8_SRGB, src, pitch, w, h, z, dst)) {
++            VKRED_ONCE(96, "ASTC fallback could not decode %ux%u texture", w, h);
++            memset(dst, 0, (size_t)w * h * z * 4);
++        }
++        return;
++    }
++#endif
++    bc_decode(f, src, pitch, w, h, z, dst);
++}
+ static pthread_mutex_t g_fmt_mu = PTHREAD_MUTEX_INITIALIZER;
+ const vkfmt_t *vk_fmt(int f) {
+     if (f <= 0 || f >= 0x9D) return NULL;
+@@ -130,8 +150,15 @@ const vkfmt_t *vk_fmt(int f) {
+                 VKLOG("texture format %#x (VkFormat %d): the device has no BC textures, decoded on the CPU into VkFormat %d", f, bc, o->vk);
+             }
+             if (o->vk >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && o->vk <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK && !V.has_astc) {
++#if defined(DM_LINUX_DESKTOP)
++                o->dec = DEC_ASTC;
++                o->vk = f >= 0x87 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
++                o->dbpp = 4;
++                o->compressed = 0;
++#else
+                 o->kind = 0;   // said once per format: these textures went missing with nothing in the log
+                 VKLOG("[RED] texture format %#x (VkFormat %d) needs ASTC (textureCompressionASTC_LDR), which the device lacks: textures in it are not drawn", f, o->vk);
++#endif
+             }
+         }
+         __atomic_store_n(&g_fmt_done[f], 1, __ATOMIC_RELEASE);   // published once complete
+@@ -252,7 +279,7 @@ static void pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f) {
+                 size_t stride = t->d.stride ? t->d.stride : pitch;
+                 for (uint32_t y = 0; y < by * z; y++) memcpy(dst + y * pitch, t->mem + (size_t)y * stride, pitch);
+             } else if (nvn_deswizzle(&t->d, lv, ly, t->mem, dst, pitch)) { free(blocks); VKRED_ONCE(13, "deswizzle refused texture format %#x target %d", t->d.format, t->d.target); return; }
+-            if (blocks) { dst = vk_scratch((size_t)w * h * z * f->dbpp, 16, &sb, &so); bc_decode(f, blocks, pitch, w, h, z, dst); free(blocks); }   // (BC the device lacks)
++            if (blocks) { dst = vk_scratch((size_t)w * h * z * f->dbpp, 16, &sb, &so); vk_decode_texture(f, blocks, pitch, w, h, z, dst); free(blocks); }   // (BC the device lacks)
+             VkBufferImageCopy r = {so, 0, 0, {im->aspect & VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT, lv, ly, 1}, {0, 0, 0}, {w, h, z}};
+             vkCmdCopyBufferToImage(cb, sb, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+         }
+@@ -575,7 +602,7 @@ static VkSampler make_sampler(const samp_par *p) {
+     ci.mipmapMode = p->minf == 4 || p->minf == 5 ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+     ci.addressModeU = wrap(p->ws); ci.addressModeV = wrap(p->wt); ci.addressModeW = wrap(p->wr);
+     ci.mipLodBias = p->lod_bias;
+-    ci.anisotropyEnable = p->aniso > 1.0f; ci.maxAnisotropy = p->aniso > V.max_aniso ? V.max_aniso : p->aniso;
++    ci.anisotropyEnable = p->aniso > 1.0f && V.max_aniso > 1.0f; ci.maxAnisotropy = p->aniso > V.max_aniso ? V.max_aniso : p->aniso;
+     ci.compareEnable = p->cmp_mode == 1; ci.compareOp = cmp_op(p->cmp_func);
+     ci.minLod = p->lod_min; ci.maxLod = p->minf <= 1 ? 0.25f : p->lod_max;   // no mipmap filter: level 0 only (GL's rule)
+     int border = ci.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER || ci.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER || ci.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+@@ -600,6 +627,14 @@ void mtl_reg_samp(int sid, const samp_par *sp) {
+     if (!g_sreg_ok[sid] || memcmp(&g_sreg[sid], sp, sizeof *sp)) { g_sreg[sid] = *sp; g_sreg_ok[sid] = 1; g_samp[sid] = VK_NULL_HANDLE; __atomic_fetch_add(&g_samp_gen, 1, __ATOMIC_RELEASE); }   // samplers are cached by parameters below
+     pthread_mutex_unlock(&g_rmu);
+ }
++#if defined(DM_LINUX_DESKTOP)
++void linux_invalidate_samplers(void) {
++    pthread_mutex_lock(&g_rmu);
++    if (g_nsreg) memset(g_samp, 0, g_nsreg * sizeof *g_samp);
++    __atomic_fetch_add(&g_samp_gen, 1, __ATOMIC_RELEASE);
++    pthread_mutex_unlock(&g_rmu);
++}
++#endif
+ static nvn_hmap g_samp_cache = {.klen = sizeof(samp_par)};   // samp_par → VkSampler (VkSamplers are never destroyed: few distinct parameter sets)
+ void vk_samp_describe(int sid, char *out, size_t n) {   // the registered parameters (traces)
+     pthread_mutex_lock(&g_rmu);
+@@ -613,7 +648,17 @@ VkSampler vk_samp_by_id(int sid) {
+     VkSampler s = VK_NULL_HANDLE;
+     if (sid > 0 && sid < g_nsreg && g_sreg_ok[sid]) {
+         s = g_samp[sid];
+-        if (!s) { s = nvn_hm_get(&g_samp_cache, &g_sreg[sid]); if (!s) { s = make_sampler(&g_sreg[sid]); if (s) nvn_hm_put(&g_samp_cache, &g_sreg[sid], s); } g_samp[sid] = s; }
++        if (!s) {
++            samp_par key = g_sreg[sid];
++#if defined(DM_LINUX_DESKTOP)
++            if (linux_aniso_override() && key.magf && (key.minf == 3 || key.minf == 5) &&
++                !key.cmp_mode && !key.reduction && key.aniso < 8)
++                key.aniso = 8;
++#endif
++            s = nvn_hm_get(&g_samp_cache, &key);
++            if (!s && (s = make_sampler(&key))) nvn_hm_put(&g_samp_cache, &key, s);
++            g_samp[sid] = s;
++        }
+     }
+     pthread_mutex_unlock(&g_rmu);
+     return s;
+@@ -702,7 +747,7 @@ void mtl_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
+     vkimg_t *im = vk_tex(t); const vkfmt_t *f = vk_fmt(t->d.format);
+     size_t depth = r->depth ? r->depth : 1;
+     if (!im || !f) { mtl_sub_commit(); for (size_t z = 0; z < depth; z++) for (int y = 0; y < r->height; y++) memset(dst + z * img + (size_t)y * row, 0, row); return; }
+-    if (f->dec) { VKRED_ONCE(17, "ReadTexels of a BC texture decoded on the CPU: zeros returned"); mtl_sub_commit(); for (size_t z = 0; z < depth; z++) for (int y = 0; y < (r->height + 3) / 4; y++) memset(dst + z * img + (size_t)y * row, 0, row); return; }
++    if (f->dec) { VKRED_ONCE(17, "ReadTexels of a texture decoded on the CPU: zeros returned"); mtl_sub_commit(); for (size_t z = 0; z < depth; z++) for (int y = 0; y < (r->height + f->bh - 1) / f->bh; y++) memset(dst + z * img + (size_t)y * row, 0, row); return; }
+     unsigned bw = f->bw ? f->bw : 1, bh = f->bh ? f->bh : 1;
+     size_t pitch = (size_t)((r->width + bw - 1) / bw) * f->bpb, rows = (r->height + bh - 1) / bh;
+     VkBuffer sb; VkDeviceSize so; uint8_t *p = vk_scratch(pitch * rows * depth, 16, &sb, &so);
 diff --git a/nxnative/dm/host/crash.c b/nxnative/dm/host/crash.c
 index 6810c67d363f63610b7da9116e56c60846654c6a..a7fc0d7423a8fdd96d9f8b4e7b66630237f59ebe 100644
 --- a/nxnative/dm/host/crash.c
@@ -915,10 +1108,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427451f416e
+index 0000000000000000000000000000000000000000..be0cbedf397baba76d01079f1bec3d4045ddf8aa
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,456 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -985,13 +1178,14 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +
 +// Main thread owns selection and input. The renderer reads one atomic snapshot.
 +static atomic_int menu_snapshot = -1;
-+static atomic_int show_fps, present_preference, output_scale, nearest_filter;
++static atomic_int show_fps, present_preference, output_scale, nearest_filter, aniso_override;
 +static int window_size, muted, labeled_buttons, invert_y;
-+static const int window_widths[] = {1280, 1600, 1920};
-+static const int window_heights[] = {720, 900, 1080};
++static const int window_widths[] = {1280, 1600, 1920, 2560, 3840};
++static const int window_heights[] = {720, 900, 1080, 1440, 2160};
 +static int fullscreen = 1;
 +static int menu_open, menu_row, volume = 100, deadzone = 15;
-+static uint64_t previous_navigation;
++static uint64_t previous_navigation, repeated_direction;
++static Uint64 repeat_at;
 +static int previous_toggle, wait_for_neutral, launcher_session;
 +void dm_overlay_redraw(void);
 +void linux_audio_set_volume(int percent);
@@ -1007,13 +1201,13 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +    char version[3];
 +    int screen, mode, gain, fps, zone, size, scale, filter, mute, layout, invert;
 +    if (fscanf(file, "%2s %d %d %d %d %d", version, &screen, &mode, &gain, &fps, &zone) == 6 &&
-+        (!strcmp(version, "v1") || !strcmp(version, "v2"))) {
++        (!strcmp(version, "v1") || !strcmp(version, "v2") || !strcmp(version, "v3"))) {
 +        fullscreen = !!screen;
 +        atomic_store(&present_preference, limit_setting(mode, PRESENT_AUTO, PRESENT_OPTIONS - 1));
 +        volume = limit_setting(gain, 0, 100);
 +        atomic_store(&show_fps, !!fps);
 +        deadzone = limit_setting(zone, 0, 40);
-+        if (!strcmp(version, "v2") &&
++        if (strcmp(version, "v1") &&
 +            fscanf(file, "%d %d %d %d %d %d", &size, &scale, &filter, &mute, &layout, &invert) == 6) {
 +            window_size = limit_setting(size, 0, SIZE_OPTIONS - 1);
 +            atomic_store(&output_scale, limit_setting(scale, 0, SCALE_OPTIONS - 1));
@@ -1021,6 +1215,8 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +            muted = !!mute;
 +            labeled_buttons = !!layout;
 +            invert_y = !!invert;
++            if (!strcmp(version, "v3") && fscanf(file, "%d", &filter) == 1)
++                atomic_store(&aniso_override, !!filter);
 +        }
 +    }
 +    fclose(file);
@@ -1032,10 +1228,10 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +    if (fd < 0) { LOG("Could not create Linux settings file"); return; }
 +    FILE *file = fdopen(fd, "w");
 +    if (!file) { close(fd); unlink(path); return; }
-+    int written = fprintf(file, "v2 %d %d %d %d %d %d %d %d %d %d %d\n", fullscreen,
++    int written = fprintf(file, "v3 %d %d %d %d %d %d %d %d %d %d %d %d\n", fullscreen,
 +                          atomic_load(&present_preference), volume, atomic_load(&show_fps), deadzone,
 +                          window_size, atomic_load(&output_scale), atomic_load(&nearest_filter),
-+                          muted, labeled_buttons, invert_y);
++                          muted, labeled_buttons, invert_y, atomic_load(&aniso_override));
 +    if (fclose(file) || written < 0 || rename(path, "settings.cfg")) {
 +        unlink(path);
 +        LOG("Could not save Linux settings");
@@ -1055,6 +1251,21 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +}
 +
 +unsigned linux_window_generation(void) { return atomic_load(&window_generation); }
++int linux_aniso_override(void) { return atomic_load(&aniso_override); }
++
++static void set_aniso(int enabled) {
++    if (atomic_exchange(&aniso_override, enabled) != enabled) linux_invalidate_samplers();
++}
++
++static void apply_preset(int preset) {
++    window_size = preset == PRESET_QUALITY ? SIZE_2160 : SIZE_720;
++    atomic_store(&present_preference, preset == PRESET_PERFORMANCE ? PRESENT_LOW_LATENCY : PRESENT_AUTO);
++    atomic_store(&output_scale, SCALE_FIT);
++    atomic_store(&nearest_filter, preset == PRESET_PERFORMANCE);
++    set_aniso(preset == PRESET_QUALITY);
++    apply_window_size();
++}
++
 +int linux_output_scale(void) { return atomic_load(&output_scale); }
 +int linux_nearest_filter(void) { return atomic_load(&nearest_filter); }
 +int linux_present_preference(void) { return atomic_load(&present_preference); }
@@ -1064,14 +1275,15 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +static void publish_menu(void) {
 +    int state = menu_row | (atomic_load(&show_fps) << 4) | (volume << 5) |
 +                (deadzone << 12) | (fullscreen << 18) | (linux_present_preference() << 19) |
-+                (window_size << 21) | (linux_output_scale() << 23) | (linux_nearest_filter() << 25) |
-+                (muted << 26) | (labeled_buttons << 27) | (invert_y << 28);
++                ((window_size & 3) << 21) | (linux_output_scale() << 23) | (linux_nearest_filter() << 25) |
++                (muted << 26) | (labeled_buttons << 27) | (invert_y << 28) | ((window_size >> 2) << 29) | (linux_aniso_override() << 30);
 +    atomic_store(&menu_snapshot, menu_open ? state : -1);
 +    dm_overlay_redraw();
 +}
 +
 +static void change_menu_visibility(int open) {
 +    menu_open = open;
++    repeated_direction = 0;
 +    dm_input_set(0, 0, 0, 0, 0);
 +    dm_pad_set(0, 0, 0, 0, 0);
 +    if (open) {
@@ -1105,17 +1317,25 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +    int tab = linux_menu_tab(menu_row);
 +    int page = !!(pressed & DM_BTN_R) - !!(pressed & DM_BTN_L);
 +    if (page) {
-+        menu_row = linux_menu_start((tab + page + 3) % 3);
++        menu_row = linux_menu_start((tab + page + 4) % 4);
 +        publish_menu();
 +        return;
 +    }
-+    int first = linux_menu_start(tab), last = tab == 2 ? MENU_ROWS : linux_menu_start(tab + 1);
++    int first = linux_menu_start(tab), last = linux_menu_start(tab + 1);
 +    if (pressed & DM_BTN_UP) menu_row = menu_row == first ? last - 1 : menu_row - 1;
 +    if (pressed & DM_BTN_DOWN) menu_row = menu_row + 1 == last ? first : menu_row + 1;
 +    int step = !!(pressed & DM_BTN_RIGHT) - !!(pressed & DM_BTN_LEFT);
 +    int direction = step ? step : !!accept;
 +    if (direction) {
 +        switch (menu_row) {
++        case MENU_PRESET: {
++            int current = linux_video_preset(window_size, linux_present_preference(), linux_output_scale(),
++                                             linux_nearest_filter(), linux_aniso_override());
++            if (current == PRESET_CUSTOM) current = direction > 0 ? PRESET_QUALITY : PRESET_BALANCED;
++            apply_preset((current + direction + PRESET_CUSTOM) % PRESET_CUSTOM);
++            break;
++        }
++        case MENU_ANISO: set_aniso(!linux_aniso_override()); break;
 +        case MENU_DISPLAY: set_fullscreen(!fullscreen); break;
 +        case MENU_WINDOW_SIZE:
 +            window_size = (window_size + direction + SIZE_OPTIONS) % SIZE_OPTIONS;
@@ -1136,11 +1356,8 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +        case MENU_INVERT_Y: invert_y = !invert_y; break;
 +        case MENU_RESET:
 +            if (!accept) break;
-+            window_size = SIZE_720;
++            apply_preset(PRESET_BALANCED);
 +            set_fullscreen(1);
-+            atomic_store(&present_preference, PRESENT_AUTO);
-+            atomic_store(&output_scale, SCALE_FIT);
-+            atomic_store(&nearest_filter, 0);
 +            atomic_store(&show_fps, 0);
 +            volume = 100;
 +            deadzone = 15;
@@ -1274,6 +1491,15 @@ index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427
 +        return;
 +    }
 +    if (menu_open) {
++        uint64_t direction = navigation & (DM_BTN_UP | DM_BTN_DOWN);
++        Uint64 now = SDL_GetTicks64();
++        if (direction != repeated_direction) {
++            repeated_direction = direction;
++            repeat_at = now + 260;
++        } else if (direction && now >= repeat_at) {
++            pressed |= direction;
++            repeat_at = now + 80;
++        }
 +        menu_input(pressed, !!(pressed & (DM_BTN_A | DM_BTN_PLUS)), !!(pressed & DM_BTN_B));
 +        return;
 +    }
@@ -1365,10 +1591,10 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
      (void)input; (void)output;
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b7308fa94c6b5925d30564666621694a25d4e23
+index 0000000000000000000000000000000000000000..997226d18300ab44716b5777d35699b684473891
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,39 @@
 +#pragma once
 +
 +#include <vulkan/vulkan_core.h>
@@ -1377,21 +1603,34 @@ index 0000000000000000000000000000000000000000..6b7308fa94c6b5925d30564666621694
 +VkSurfaceKHR linux_window_surface(VkInstance instance);
 +VkSurfaceKHR linux_probe_surface(VkInstance instance);
 +
-+enum { MENU_RESUME, MENU_DISPLAY, MENU_WINDOW_SIZE, MENU_PRESENT, MENU_SCALE, MENU_FILTER, MENU_FPS,
-+       MENU_VOLUME, MENU_MUTE, MENU_DEADZONE, MENU_LAYOUT, MENU_INVERT_Y, MENU_RESET, MENU_QUIT, MENU_ROWS };
++enum { MENU_RESUME, MENU_PRESET, MENU_DISPLAY, MENU_WINDOW_SIZE, MENU_SCALE,
++       MENU_PRESENT, MENU_FILTER, MENU_ANISO, MENU_FPS, MENU_VOLUME, MENU_MUTE,
++       MENU_DEADZONE, MENU_LAYOUT, MENU_INVERT_Y, MENU_RESET, MENU_QUIT, MENU_ROWS };
 +enum { SCALE_FIT, SCALE_INTEGER, SCALE_STRETCH, SCALE_OPTIONS };
-+enum { SIZE_720, SIZE_900, SIZE_1080, SIZE_OPTIONS };
++enum { SIZE_720, SIZE_900, SIZE_1080, SIZE_1440, SIZE_2160, SIZE_OPTIONS };
++enum { PRESET_BALANCED, PRESET_PERFORMANCE, PRESET_QUALITY, PRESET_CUSTOM };
 +
 +static inline int linux_menu_tab(int row) {
-+    return row < MENU_VOLUME ? 0 : row < MENU_DEADZONE ? 1 : 2;
++    return row < MENU_PRESENT ? 0 : row < MENU_VOLUME ? 1 : row < MENU_DEADZONE ? 2 : 3;
 +}
 +static inline int linux_menu_start(int tab) {
-+    return tab == 0 ? MENU_RESUME : tab == 1 ? MENU_VOLUME : MENU_DEADZONE;
++    const int rows[] = {MENU_RESUME, MENU_PRESENT, MENU_VOLUME, MENU_DEADZONE, MENU_ROWS};
++    return rows[tab];
 +}
 +
++int linux_aniso_override(void);
++void linux_invalidate_samplers(void);
 +int linux_output_scale(void);
 +int linux_nearest_filter(void);
 +enum { PRESENT_AUTO, PRESENT_LOW_LATENCY, PRESENT_VSYNC, PRESENT_OPTIONS };
 +
 +int linux_present_preference(void);
 +unsigned linux_window_generation(void);
++
++static inline int linux_video_preset(int size, int present, int scaling, int nearest, int aniso) {
++    if (scaling != SCALE_FIT) return PRESET_CUSTOM;
++    if (size == SIZE_720 && present == PRESENT_AUTO && !nearest && !aniso) return PRESET_BALANCED;
++    if (size == SIZE_720 && present == PRESENT_LOW_LATENCY && nearest && !aniso) return PRESET_PERFORMANCE;
++    if (size == SIZE_2160 && present == PRESENT_AUTO && !nearest && aniso) return PRESET_QUALITY;
++    return PRESET_CUSTOM;
++}

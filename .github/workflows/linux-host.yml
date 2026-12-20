@@ -60,7 +60,7 @@ jobs:
       - name: Instalar dependências SDL2 e Vulkan
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev glslc mesa-vulkan-drivers xvfb xauth
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libastcenc-dev glslc mesa-vulkan-drivers xvfb xauth
       - name: Compilar runtime gráfico Linux ARM64
         run: |
           git -C nx2android apply ../patches/linux-arm64-desktop.patch
@@ -104,7 +104,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends desktop-file-utils squashfs-tools
-          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" 0.4.1 dist
+          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" 0.5.0 dist
       - name: Smoke test the packed ARM runtime
         run: |
           mkdir "$RUNNER_TEMP/packed"
