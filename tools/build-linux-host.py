@@ -50,7 +50,7 @@ def main():
     libraries = ["-pthread", "-ldl", "-lm"]
     if args.desktop:
         linux_package = repo / "packaging/linux-qemu"
-        version = (linux_package / "VERSION").read_text(encoding="utf-8").strip()
+        version = os.environ.get("RELEASE_VERSION") or (linux_package / "VERSION").read_text(encoding="utf-8").strip()
         result = subprocess.run(["git", "-C", repo, "rev-parse", "--short=8", "HEAD"],
                                 capture_output=True, text=True, check=False)
         commit = result.stdout.strip() if result.returncode == 0 else "unknown"

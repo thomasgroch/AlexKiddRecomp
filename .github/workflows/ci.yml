@@ -2,318 +2,56 @@ name: CI
 on:
   push:
     branches: [main, port/linux-arm64-runtime]
-    tags: ['v*', 'linux-v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_commit:
+        description: 'Commit da main para republicar após uma falha (opcional)'
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
-
-env:
-  NX2ANDROID_REF: ba7499a1256cfc1bce1ddfbb0c00efd5f1893407
-
 jobs:
-  manifest:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: .github/requirements-ci.txt
-      - run: python -m pip install -r .github/requirements-ci.txt
-      - name: Validar manifesto do RecompLauncher
-        run: |
-          curl -fsSL https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/recomplauncher.schema.json"
-          python -m jsonschema -i recomplauncher.json "$RUNNER_TEMP/recomplauncher.schema.json"
-
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: shirai91/nx2android
-          ref: ${{ env.NX2ANDROID_REF }}
-          path: nx2android
-          persist-credentials: false
-      - name: Aplicar patch Hide/Show
-        working-directory: nx2android
-        run: git apply ../patches/hide.patch
-      - uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: 'ndk;27.2.12479018 build-tools;35.0.0'
-          log-accepted-android-sdk-licenses: false
-      - uses: actions/cache@v6.1.0
-        id: android-host
-        with:
-          path: ${{ runner.temp }}/host/libdmhost.so
-          key: android-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NX2ANDROID_REF }}-ndk27.2.12479018-${{ hashFiles('patches/hide.patch', 'profiles/**', '.github/workflows/ci.yml') }}
-      - name: Compilar Android arm64
-        if: steps.android-host.outputs.cache-hit != 'true'
-        working-directory: nx2android
-        env:
-          DM_GAMES_DIR: ${{ github.workspace }}/profiles
-          DM_GAMES_FIRST: '1'
-        run: |
-          python nxnative/dm/android/build.py --game 010025D01221A000 \
-            --ndk "$ANDROID_HOME/ndk/27.2.12479018" --out "$RUNNER_TEMP/host" --lib --release
-      - name: Empacotar e verificar APK
-        working-directory: nx2android
-        env:
-          ANDROID_SIGNING_KEY_JSON: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_JSON || '' }}
-        run: |
-          signer="$RUNNER_TEMP/signing-key.json"
-          version="0.0.0-ci.$GITHUB_RUN_NUMBER"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            : "${ANDROID_SIGNING_KEY_JSON:?Configure o secret ANDROID_SIGNING_KEY_JSON para releases}"
-            (umask 077; printf '%s' "$ANDROID_SIGNING_KEY_JSON" > "$signer")
-            version="${GITHUB_REF_NAME#v}"
-          fi
-          trap 'rm -f "$signer"' EXIT
-          mkdir -p ../dist
-          apk="../dist/AlexKiddRecomp-v$version-android-arm64.apk"
-          python nxnative/dm/android/apk/mkapk.py "$RUNNER_TEMP/host/libdmhost.so" "$apk" "$signer" \
-            --package xyz.thomasdev.alexkiddrecomp --label "Alex Kidd Recomp" --lib dmhost \
-            --landscape --release --version-name "$version" --version-code "$((65537 + GITHUB_RUN_NUMBER))" \
-            --asset overlay/theme.tsv=nxnative/dm/android/themes/ergo/theme.tsv \
-            --asset overlay/phone.png=nxnative/dm/android/themes/ergo/phone.png \
-            --asset overlay/tablet.png=nxnative/dm/android/themes/ergo/tablet.png \
-            --asset licenses/nxnative.txt=nxnative/LICENSE \
-            --asset licenses/libvpx.txt=nxnative/dm/third_party/libvpx/LICENSE \
-            --asset licenses/stb_vorbis.txt=nxnative/dm/third_party/stb_vorbis/LICENSE \
-            --asset licenses/bcdec.txt=nxnative/dm/third_party/bcdec/LICENSE \
-            --asset licenses/vulkan-headers.txt=nxnative/dm/third_party/vulkan-headers/LICENSE.md
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
-          cp ../recomplauncher.json ../dist/
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: android-arm64
-          path: dist/
-          if-no-files-found: error
-          compression-level: 0
-
-  linux-arm64-headless:
-    runs-on: ubuntu-24.04-arm
-    env:
-      CC: ccache clang
-      CCACHE_MAXSIZE: 100M
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: shirai91/nx2android
-          ref: ${{ env.NX2ANDROID_REF }}
-          path: nx2android
-          persist-credentials: false
-      - name: Install ccache
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ccache
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: linux-arm64-headless-ccache-v1-${{ hashFiles('patches/linux-arm64-*.patch', 'profiles/**', 'tools/build-linux-host.py', 'packaging/linux-qemu/**') }}-${{ github.sha }}
-          restore-keys: linux-arm64-headless-ccache-v1-
-      - name: Aplicar patch Linux ARM64
-        run: git -C nx2android apply ../patches/linux-arm64-headless.patch
-      - name: Compilar runtime Linux ARM64
-        run: |
-          python3 tools/build-linux-host.py nx2android
-      - name: Verificar inicialização do executável
-        run: |
-          file build/linux-arm64/dmhost
-          build/linux-arm64/dmhost --help | grep -F 'usage: dmhost <dir>'
-      - name: Preparar artefato de diagnóstico
-        run: |
-          mkdir -p dist/linux-arm64-headless
-          cp build/linux-arm64/dmhost docs/linux-arm64.md dist/linux-arm64-headless/
-          cp nx2android/nxnative/LICENSE dist/linux-arm64-headless/LICENSE-nxnative
-          cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/linux-arm64-headless/LICENSE-libvpx
-          cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/linux-arm64-headless/LICENSE-stb-vorbis
-          tar -czf dist/alex-kidd-linux-arm64-headless.tar.gz -C dist linux-arm64-headless
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: linux-arm64-headless
-          path: dist/alex-kidd-linux-arm64-headless.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-
-  linux-arm64-desktop:
-    runs-on: ubuntu-24.04-arm
-    env:
-      CC: ccache clang
-      CCACHE_MAXSIZE: 100M
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: shirai91/nx2android
-          ref: ${{ env.NX2ANDROID_REF }}
-          path: nx2android
-          persist-credentials: false
-      - name: Install ccache
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ccache
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: linux-arm64-desktop-ccache-v1-${{ hashFiles('patches/linux-arm64-*.patch', 'profiles/**', 'tools/build-linux-host.py', 'packaging/linux-qemu/**') }}-${{ github.sha }}
-          restore-keys: linux-arm64-desktop-ccache-v1-
-      - name: Aplicar patch Linux ARM64
-        run: git -C nx2android apply ../patches/linux-arm64-headless.patch
-      - name: Instalar dependências SDL2 e Vulkan
-        run: |
-          sudo apt-get install -y --no-install-recommends libsdl2-dev libx11-dev libastcenc-dev glslc mesa-vulkan-drivers xvfb xauth
-      - name: Compilar runtime gráfico Linux ARM64
-        run: |
-          git -C nx2android apply ../patches/linux-arm64-desktop.patch
-          python3 tools/build-linux-host.py nx2android --desktop --out build/linux-arm64-desktop
-          build/linux-arm64-desktop/dmhost --help
-      - name: Validar janela e swapchain Vulkan
-        run: xvfb-run -a build/linux-arm64-desktop/dmhost --check-vulkan
-      - name: Validate SDL gamepad mapping and disconnect
-        run: build/linux-arm64-desktop/dmhost --check-controller
-      - name: Preparar artefato Linux com SDL2
-        run: |
-          mkdir -p dist/linux-arm64-desktop
-          cp build/linux-arm64-desktop/dmhost docs/linux-arm64.md dist/linux-arm64-desktop/
-          cp nx2android/nxnative/LICENSE dist/linux-arm64-desktop/LICENSE-nxnative
-          cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/linux-arm64-desktop/LICENSE-libvpx
-          cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/linux-arm64-desktop/LICENSE-stb-vorbis
-          tar -czf dist/alex-kidd-linux-arm64-desktop.tar.gz -C dist linux-arm64-desktop
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: linux-arm64-desktop
-          path: dist/alex-kidd-linux-arm64-desktop.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-
-  linux-x86-64-qemu:
+  plan:
     runs-on: ubuntu-24.04
-    needs: linux-arm64-desktop
+    outputs:
+      builds: ${{ steps.plan.outputs.builds }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.2
         with:
-          name: linux-arm64-desktop
-          path: arm-artifact
-      - name: Set dependency cache refresh interval
-        id: cache-week
-        run: date -u '+week=%G-%V' >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6.1.0
-        id: qemu-stage
-        with:
-          path: ${{ runner.temp }}/linux-stage
-          key: linux-x86-64-qemu-stage-v1-${{ steps.cache-week.outputs.week }}-${{ hashFiles('tools/stage-linux-qemu-deps.sh', 'packaging/linux-qemu/controller-host.c', '.github/workflows/ci.yml') }}
-      - name: Extract ARM64 runtime
-        run: |
-          mkdir -p "$RUNNER_TEMP/arm"
-          tar -xzf arm-artifact/alex-kidd-linux-arm64-desktop.tar.gz -C "$RUNNER_TEMP/arm"
-      - name: Stage QEMU, ARM64 libraries, and Venus
-        if: steps.qemu-stage.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/linux-stage"
-          docker run --rm --platform linux/amd64 \
-            -v "$PWD/tools/stage-linux-qemu-deps.sh:/build.sh:ro" \
-            -v "$PWD/packaging/linux-qemu:/controller:ro" \
-            -v "$RUNNER_TEMP/linux-stage:/stage" \
-            ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 \
-            /bin/bash /build.sh /stage /controller
-      - name: Build AppImage and portable tarball
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils squashfs-tools
-          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" "$(cat packaging/linux-qemu/VERSION)" dist
-      - name: Smoke test the packed ARM runtime
-        run: |
-          mkdir "$RUNNER_TEMP/packed"
-          tar -xJf dist/*-Linux-x86_64.tar.xz -C "$RUNNER_TEMP/packed"
-          cd "$RUNNER_TEMP/packed"
-          runtime/tools/usr/bin/qemu-aarch64-static -L runtime/sysroot ./dmhost-graphics --check-controller
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: linux-x86-64-qemu
-          path: |
-            dist/*-Linux-x86_64.tar.xz
-            dist/*-Linux-x86_64.AppImage
-          if-no-files-found: error
-          compression-level: 0
-
-  macos-arm64:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: shirai91/nx2android
-          ref: ${{ env.NX2ANDROID_REF }}
-          path: nx2android
+          fetch-depth: 0
           persist-credentials: false
-      - name: Identify Xcode toolchain
-        id: xcode
-        run: |
-          version=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6.1.0
-        id: macos-host
-        with:
-          path: nx2android/nxnative/dm/host/dmhost
-          key: macos-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ env.NX2ANDROID_REF }}-${{ hashFiles('patches/macos-host.patch', 'profiles/**', '.github/workflows/ci.yml') }}
-      - name: Compile macOS host
-        if: steps.macos-host.outputs.cache-hit != 'true'
+      - name: Plan builds
+        id: plan
         env:
-          DM_GAMES_DIR: ${{ github.workspace }}/profiles
-          DM_GAMES_FIRST: '1'
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          RETRY_COMMIT: ${{ inputs.release_commit }}
         run: |
-          git -C nx2android apply ../patches/macos-host.patch
-          make -C nx2android/nxnative/dm/host -j4 GAME=010025D01221A000
-      - name: Verify architecture
-        run: test "$(lipo -archs nx2android/nxnative/dm/host/dmhost)" = arm64
-      - name: Package development runtime
-        run: |
-          mkdir -p dist/macos-arm64-host
-          cp nx2android/nxnative/dm/host/dmhost docs/macos-arm64.md dist/macos-arm64-host/
-          cp nx2android/nxnative/LICENSE dist/macos-arm64-host/LICENSE-nxnative
-          cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/macos-arm64-host/LICENSE-libvpx
-          cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/macos-arm64-host/LICENSE-stb-vorbis
-          tar -czf dist/AlexKiddRecomp-macos-arm64-host.tar.gz -C dist macos-arm64-host
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: macos-arm64-host
-          path: dist/AlexKiddRecomp-macos-arm64-host.tar.gz
-          if-no-files-found: error
-          compression-level: 0
+          builds=$(python3 tools/plan-ci-builds.py)
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
-  linux-x86-64-package-contract:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Test archive and save preservation with a synthetic ELF
-        run: python3 tools/test-linux-x86-64-package.py
+  checks:
+    if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && inputs.release_commit == '')
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      revision: ${{ github.sha }}
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [manifest, android]
-    runs-on: ubuntu-latest
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release_commit != '')
+    needs: plan
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: android-arm64
-      - uses: softprops/action-gh-release@v3.1.0
-        with:
-          draft: true
-          fail_on_unmatched_files: true
-          files: |
-            AlexKiddRecomp-*-android-arm64.apk
-            recomplauncher.json
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    uses: ./.github/workflows/release.yml
+    with:
+      revision: ${{ matrix.revision }}
+      version: ${{ matrix.version }}
+      android_version_code: ${{ matrix.android_version_code }}
+    secrets:
+      ANDROID_SIGNING_KEY_JSON: ${{ secrets.ANDROID_SIGNING_KEY_JSON }}

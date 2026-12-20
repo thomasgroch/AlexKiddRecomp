@@ -51,6 +51,19 @@ O CI valida o manifesto e o pacote Linux, compila os hosts e gera os
 artefatos de cada alvo. [Perfis](profiles/README.md) · [Patches](patches/README.md) ·
 [Pesquisa de execução nativa x86-64](docs/linux-x86-64-release.md)
 
+### Publicação automática
+
+Cada commit novo na linha principal de `main` roda todos os builds e
+testes. Se passarem, o CI publica uma release estável com os artefatos e
+`SHA256SUMS`. Um push com vários commits nessa linha gera uma release
+por commit aprovado. PRs e execuções manuais comuns só validam o código.
+
+A numeração começa em `v0.7.1` e conta os commits da linha principal
+desde `linux-v0.7.0`. Uma falha reserva esse número para o mesmo commit.
+Para tentar novamente, reexecute os jobs com falha ou execute o workflow
+**CI** na `main` com o SHA em `release_commit`. O APK de release usa o
+secret `ANDROID_SIGNING_KEY_JSON` e mantém um código de versão crescente.
+
 ## Créditos
 
 - **Thomas Dev** mantém o fork e o port Linux.

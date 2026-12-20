@@ -1,0 +1,48 @@
+name: Release a main commit
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      android_version_code:
+        required: true
+        type: string
+    secrets:
+      ANDROID_SIGNING_KEY_JSON:
+        required: true
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      revision: ${{ inputs.revision }}
+      version: ${{ inputs.version }}
+      android_version_code: ${{ inputs.android_version_code }}
+    secrets:
+      ANDROID_SIGNING_KEY_JSON: ${{ secrets.ANDROID_SIGNING_KEY_JSON }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: '*-${{ inputs.revision }}'
+          path: release-input
+      - name: Publish verified builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ inputs.revision }}
+        run: tools/publish-ci-release.sh release-input
