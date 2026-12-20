@@ -915,10 +915,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a4fbbfdc7
+index 0000000000000000000000000000000000000000..a6cf6170b1e6ae695cf3de2f1292a427451f416e
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,423 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <stdatomic.h>
@@ -992,7 +992,7 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +static int fullscreen = 1;
 +static int menu_open, menu_row, volume = 100, deadzone = 15;
 +static uint64_t previous_navigation;
-+static int previous_toggle, wait_for_neutral;
++static int previous_toggle, wait_for_neutral, launcher_session;
 +void dm_overlay_redraw(void);
 +void linux_audio_set_volume(int percent);
 +
@@ -1226,7 +1226,11 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +        for (unsigned i = 0; i < sizeof key_map / sizeof *key_map; ++i)
 +            if (keys[key_map[i].key]) keyboard |= key_map[i].button;
 +    }
-+    if (controller && focused) {
++    // Wolf/RecompLauncher may leave its window focused until the first click.
++    // In a launcher session accept its gamepad while the game window is visible.
++    Uint32 flags = SDL_GetWindowFlags(window);
++    int pad_active = focused || (launcher_session && !(flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)));
++    if (controller && pad_active) {
 +        struct controller_state input = sample_controller(controller);
 +        pad = input.buttons;
 +        lx = input.lx;
@@ -1245,7 +1249,8 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +        if (face & DM_BTN_Y) pad |= DM_BTN_X;
 +    }
 +    const uint64_t chord = DM_BTN_PLUS | DM_BTN_MINUS;
-+    int toggle = focused && (keys[SDL_SCANCODE_F1] || guide || (pad & chord) == chord);
++    int toggle = (focused && (keys[SDL_SCANCODE_ESCAPE] || keys[SDL_SCANCODE_F1])) ||
++                 guide || (pad & chord) == chord;
 +    uint64_t navigation = keyboard | pad;
 +    if (menu_open) {
 +        // Keep Nintendo positions in the game; the desktop menu uses the
@@ -1257,7 +1262,6 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +        if (lx < -16000) navigation |= DM_BTN_LEFT;
 +        if (ly > 16000) navigation |= DM_BTN_UP;
 +        if (ly < -16000) navigation |= DM_BTN_DOWN;
-+        if (focused && keys[SDL_SCANCODE_ESCAPE]) navigation |= DM_BTN_B;
 +        if (focused && keys[SDL_SCANCODE_PAGEUP]) navigation |= DM_BTN_L;
 +        if (focused && keys[SDL_SCANCODE_PAGEDOWN]) navigation |= DM_BTN_R;
 +    }
@@ -1274,7 +1278,7 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +        return;
 +    }
 +    if (wait_for_neutral) {
-+        if (keyboard || pad || toggle || lx || ly || rx || ry) return;
++        if (keyboard || pad || toggle) return;
 +        wait_for_neutral = 0;
 +    }
 +    dm_input_set(keyboard, 0, 0, 0, 0);
@@ -1291,6 +1295,9 @@ index 0000000000000000000000000000000000000000..4b2241787edf939e3cbf05c3599dfd6a
 +void controller_bridge_start(void);
 +void controller_bridge_update(void);
 +void front_run(void (*guest)(void)) {
++    const char *launcher = getenv("RECOMPLAUNCHER");
++    launcher_session = launcher && !strcmp(launcher, "1");
++    if (launcher_session) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 +    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0)
 +        die("SDL initialization: %s", SDL_GetError());
 +    load_settings();

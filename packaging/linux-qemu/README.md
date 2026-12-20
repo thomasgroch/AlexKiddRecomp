@@ -39,10 +39,12 @@ fornece ao jogar.
 
 ## ⚙️ Ajustes e desempenho
 
-O jogo abre em **tela cheia**. Pressione **F1**, **Guide** ou **Start + Select**
+O jogo abre em **tela cheia**. Pressione **Esc**, **Guide** ou **Start + Select**
 para abrir os ajustes. Troque de aba com **L/R** no controle ou
 **Page Up/Page Down** no teclado. O direcional navega, **A** confirma
-e **B** volta ao jogo.
+e **B** ou **Esc** volta ao jogo. O controle compatível com SDL é
+detectado automaticamente, inclusive ao conectar durante a sessão.
+**F1** continua disponível como atalho alternativo.
 
 - **Display** ajusta tela cheia, tamanho da janela, apresentação Vulkan,
   escala da imagem, filtro de saída e contador de FPS.
