@@ -40,14 +40,24 @@ fornece ao jogar.
 ## ⚙️ Ajustes e desempenho
 
 O jogo abre em **tela cheia, com enquadramento 16:9** por padrão. Pressione **Esc**, **Guide** ou **Start + Select**
-para abrir os ajustes. Troque de aba com **L/R** no controle ou
+para abrir os ajustes. Clique em **X** para fechar o menu. A aba **About**
+mostra os créditos e oferece **Quit to launcher**. O rodapé informa a versão
+e o commit da build. Troque de aba com **L/R** no controle ou
 **Page Up/Page Down** no teclado. O direcional navega, **A** confirma
 e **B** ou **Esc** volta ao jogo. O controle compatível com SDL é
 detectado automaticamente, inclusive ao conectar durante a sessão.
 **F1** continua disponível como atalho alternativo.
 
 - **Display** oferece os presets **Balanced**, **Performance** e **Quality**,
-  tela cheia, tamanhos de janela de 720p a 2160p e escala 16:9, inteira ou esticada.
+  tela cheia, altura da janela de 720p a 2160p, proporção de saída e escala.
+  **Output aspect** oferece **Auto**, **16:9**, **16:10** (Steam Deck),
+  **21:9**, **32:9** e **48:9**. **Fit** mantém a proporção do jogo com barras
+  quando necessário. **Crop** preenche a área e corta as bordas da
+  imagem. **Stretch** estica a imagem para preencher a área.
+- **Span displays** usa uma janela sem bordas que ocupa uma fileira
+  horizontal de monitores contíguos, alinhados e com a mesma altura
+  no X11. É possível usar **48:9** em uma área de três monitores 16:9.
+  A saída parte do enquadramento original da câmera do jogo.
 - **Graphics** ajusta apresentação Vulkan, filtro de saída, anisotropia e
   contador de FPS. O filtro anisotrópico usa até 8× em texturas compatíveis,
   de acordo com o limite da GPU.
@@ -56,7 +66,7 @@ detectado automaticamente, inclusive ao conectar durante a sessão.
   letra e a inversão vertical dos analógicos. Também restaura os padrões
   e fecha o jogo.
 
-Os ajustes ficam no diretório de dados e a v0.5.0 reaproveita as preferências
+Os ajustes ficam no diretório de dados e a v0.6.0 reaproveita as preferências
 das versões anteriores. A escala inteira usa o maior múltiplo que cabe
 na tela e mantém a proporção em telas menores que a imagem original.
 

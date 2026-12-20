@@ -445,15 +445,16 @@ index 31f05dbfab048cbf67b5beab83465a27f7dd848f..8b30a52421a1c2cf20cc8dccebb962f9
      }
      if (g_watch_off >= 0) { char w[96]; snprintf(w, sizeof w, "buffer copy %s (buffer %#llx, %dx%d)", to_texture ? "destination" : "source", (unsigned long long)c->src, c->r.width, c->r.height); vk_watch(im, w); }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0faed3552 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f120f022aba 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
-@@ -3,7 +3,14 @@
+@@ -3,7 +3,15 @@
  // presented with FIFO (vsync) pacing. Headless (dmhost from adb shell): frames are counted, and DM_VK_SHOT=n1,n2,... writes those presented frames as PPM files to
  // DM_VK_SHOT_DIR (default DM_ROOT), which is how a run without a screen is checked.
  #include "gfx_vk.h"
 +#if defined(DM_LINUX_DESKTOP)
 +#include "window_sdl.h"
++#include "recomp_build.h"
 +#include <SDL_vulkan.h>
 +typedef SDL_Window present_window_t;
 +#else
@@ -463,7 +464,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
  #include <string.h>
  #include <math.h>
  #include <time.h>
-@@ -12,7 +19,11 @@
+@@ -12,7 +20,11 @@
  #include "overlay_vert.spv.h"
  #include "overlay_frag.spv.h"
 
@@ -476,7 +477,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
  static uint64_t g_presents;
  // Vulkan present IDs include overlay redraws; only the game's tickets have a time for the NVN frame statistics.
  enum { PRES_TIMES = 64 };
-@@ -53,7 +64,7 @@ static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkImage g_simg[
+@@ -53,7 +65,7 @@ static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkImage g_simg[
  // decodes and encodes them again. UNORM games keep the UNORM swapchain. The overlay drawn after the blit is encoded too in an sRGB swapchain, so it shows a little lighter there
  static VkFormat g_want = VK_FORMAT_R8G8B8A8_UNORM;
  static VkSemaphore g_acq[8], g_done_sem[8]; static VkFence g_pfence[8]; static VkCommandPool g_ppool; static VkCommandBuffer g_pcb[8]; static uint32_t g_pi;
@@ -485,7 +486,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
  static VkImageView g_sview[8];
  // Where the game's picture lies in the window (fractions: x, y, width, height; aspect kept, black borders around it), for the front end's touch points, which hle_touch.c
  // takes relative to the picture: normalized by the whole window, a tap in Unpacking's 3040x1904 window (97 px borders) was off by up to 5% of the height
-@@ -81,26 +92,81 @@ static void swap_destroy(void) {
+@@ -81,26 +93,81 @@ static void swap_destroy(void) {
                    vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; }
      if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
  }
@@ -569,7 +570,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
      g_nsimg = 8; vkGetSwapchainImagesKHR(V.dev, g_swap, &g_nsimg, g_simg);
      for (uint32_t i = 0; i < g_nsimg; i++) { VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, g_simg[i], VK_IMAGE_VIEW_TYPE_2D, g_sfmt, {0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
          VKCHK(vkCreateImageView(V.dev, &vi, NULL, &g_sview[i])); }
-@@ -131,11 +197,19 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImage
+@@ -131,11 +198,19 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImage
  enum { SP_DISC = OV_N, SP_BLACK, SP_WHITE, SP_ACCENT, SP_N };   // (black, white, accent: solid blocks, the dimming and the layout editor's frames)
  #define OV_FPS_CHARS "0123456789 FPS-"
  static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler samp; VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkDescriptorPool pool; VkDescriptorSet set;
@@ -590,53 +591,65 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
  static VkRenderPass ov_rp(void) {
      static VkFormat fmt; if (g_ov.rp && fmt == g_sfmt) return g_ov.rp;
      if (g_ov.rp) { vkDestroyRenderPass(V.dev, g_ov.rp, NULL); g_ov.rp = VK_NULL_HANDLE; }   // the swapchain's format changed (g_want); swap_destroy dropped its framebuffers
-@@ -398,13 +472,63 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
+@@ -398,13 +473,75 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
          if (q->style == OVS_TITLE) cv_rrect(cv, r[0], r[1] + rh - 1, r[0] + rw, r[1] + rh, 0.5f, C_LINE);
      }
  }
 +#if defined(DM_LINUX_DESKTOP)
 +static void ov_linux_panel(const ov_canvas *cv, int state) {
-+    static const char *const labels[] = {"Resume", "Video preset", "Display", "Window size", "Scaling",
-+        "Presentation", "Output filter", "Anisotropic filter", "Show FPS", "Volume", "Mute",
-+        "Stick dead zone", "Face buttons", "Invert stick Y", "Restore defaults", "Quit to launcher"};
-+    static const char *const tabs[] = {"Display", "Graphics", "Audio", "Controls"};
++    static const char *const labels[] = {"Resume", "Video preset", "Display", "Window height",
++        "Scaling", "Output aspect", "Presentation", "Output filter", "Anisotropic filter", "Show FPS",
++        "Volume", "Mute", "Stick dead zone", "Face buttons", "Invert stick Y", "Restore defaults", "Quit to launcher"};
++    static const char *const tabs[] = {"Display", "Graphics", "Audio", "Controls", "About"};
 +    static const char *const modes[] = {"Auto", "Low latency", "VSync"};
-+    static const char *const sizes[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
-+    static const char *const scales[] = {"Fit 16:9", "Integer", "Stretch"};
++    static const char *const displays[] = {"Windowed", "Fullscreen", "Span displays"};
++    static const char *const sizes[] = {"720p", "900p", "1080p", "1440p", "2160p"};
++    static const char *const aspects[] = {"Auto", "16:9", "16:10", "21:9", "32:9", "48:9"};
++    static const char *const scales[] = {"Fit", "Integer", "Stretch", "Crop"};
 +    static const char *const presets[] = {"Balanced", "Performance", "Quality", "Custom"};
-+    const char *footer = "L/R or PgUp/PgDn: Tabs";
-+    int selected = state & 15, tab = linux_menu_tab(selected);
-+    float width = (float)cv->w, height = (float)cv->h, row = height / 9;
-+    int scale = (int)fmaxf(1, floorf(row * 0.04f));
-+    while (scale > 1 && cv_text_w(footer, scale) > width * 0.9f) --scale;
++    int tab = linux_menu_tab(state & MENU_ROW_MASK);
++    float width = (float)cv->w, height = (float)cv->h, row = height / MENU_PANEL_ROWS;
++    int scale = (int)fmaxf(1, floorf(row * 0.045f));
++    while (scale > 1 && cv_text_w("Anisotropic filter   Game default", scale) > width * 0.84f) --scale;
 +    cv_rrect(cv, 0, 0, width, height, row * 0.20f, C_BG);
-+    for (int i = 0; i < 4; ++i) {
-+        float left = width * i / 4.0f;
-+        cv_text(cv, left + (width / 4 - cv_text_w(tabs[i], scale)) / 2,
++    for (int i = 0; i < MENU_TABS; ++i) {
++        float slot = width * 0.9f / MENU_TABS;
++        cv_text(cv, (i + 0.5f) * slot - cv_text_w(tabs[i], scale) * 0.5f,
 +                row * 0.5f, tabs[i], scale, i == tab ? C_ACCENT : C_DIM);
 +    }
-+    char volume[12], deadzone[12];
-+    snprintf(volume, sizeof volume, "%d%%", state >> 5 & 127);
-+    snprintf(deadzone, sizeof deadzone, "%d%%", state >> 12 & 63);
-+    int size = ((state >> 21) & 3) | (((state >> 29) & 1) << 2);
-+    int present = state >> 19 & 3, scaling = state >> 23 & 3;
-+    int nearest = !!(state & (1 << 25)), aniso = state >> 30 & 1;
-+    const char *values[] = {"", presets[linux_video_preset(size, present, scaling, nearest, aniso)],
-+        state & (1 << 18) ? "Fullscreen" : "Windowed", sizes[size], scales[scaling], modes[present],
-+        nearest ? "Nearest" : "Linear", aniso ? (V.max_aniso > 1 ? "Up to 8x" : "Unavailable") : "Game default",
-+        state & 16 ? "ON" : "OFF", volume, state & (1 << 26) ? "ON" : "OFF", deadzone,
-+        state & (1 << 27) ? "By label" : "By position", state & (1 << 28) ? "ON" : "OFF", "", ""};
-+    int first = linux_menu_start(tab), last = linux_menu_start(tab + 1);
-+    for (int i = first; i < last; ++i) {
-+        float top = row * (i - first + 1);
-+        if (i == selected) cv_rrect(cv, width * 0.04f, top + row * 0.08f,
-+                                   width * 0.96f, top + row * 0.92f, row * 0.14f, C_HI);
-+        cv_text(cv, width * 0.08f, top + row * 0.5f, labels[i], scale, C_WHITE);
-+        cv_text(cv, width * 0.92f - cv_text_w(values[i], scale),
-+                top + row * 0.5f, values[i], scale, C_DIM);
++    float close[4];
++    linux_close_rect(width, height, close);
++    cv_button(cv, close, "X", 0, 0);
++
++    if (tab == TAB_ABOUT) {
++        const char *const credits[] = {"Alex Kidd Recomp", "Linux port: Thomas Dev",
++            "Original port: CowKillers", "Runtime: shirai91 / nx2android", "thomasdev.xyz"};
++        for (unsigned i = 0; i < sizeof credits / sizeof *credits; ++i)
++            cv_text(cv, width * 0.08f, row * (i + 1.5f), credits[i], scale, i ? C_DIM : C_WHITE);
++        cv_text(cv, width * 0.08f, row * 6.5f, labels[MENU_QUIT], scale, C_WHITE);
++    } else {
++        linux_menu_settings settings;
++        linux_menu_read(&settings);
++        char volume[12], deadzone[12];
++        snprintf(volume, sizeof volume, "%d%%", settings.volume);
++        snprintf(deadzone, sizeof deadzone, "%d%%", settings.deadzone);
++        const char *values[] = {"", presets[linux_video_preset(settings.size, settings.present, settings.scale,
++            settings.nearest, settings.aniso)], displays[settings.display], sizes[settings.size], scales[settings.scale],
++            aspects[settings.aspect], modes[settings.present], settings.nearest ? "Nearest" : "Linear",
++            settings.aniso ? (V.max_aniso > 1 ? "Up to 8x" : "Unavailable") : "Game default",
++            settings.fps ? "ON" : "OFF", volume, settings.muted ? "ON" : "OFF", deadzone,
++            settings.labeled ? "By label" : "By position", settings.invert_y ? "ON" : "OFF", ""};
++        int first = linux_menu_start(tab), last = linux_menu_start(tab + 1);
++        for (int i = first; i < last; ++i) {
++            float y = row * (i - first + 1.5f);
++            cv_text(cv, width * 0.08f, y, labels[i], scale, C_WHITE);
++            cv_text(cv, width * 0.92f - cv_text_w(values[i], scale), y, values[i], scale, C_DIM);
++        }
 +    }
-+    cv_text(cv, width * 0.06f, height - row * 1.45f, footer, scale, C_DIM);
-+    cv_text(cv, width * 0.06f, height - row * 0.55f, "A: Select  B: Resume", scale, C_DIM);
++    cv_text(cv, width * 0.06f, height - row * 1.6f, "L/R or PgUp/PgDn: Tabs", scale, C_DIM);
++    cv_text(cv, width * 0.06f, height - row * 0.6f, "Esc / B: Close", scale, C_DIM);
++    const char *build = RECOMP_VERSION "  " RECOMP_COMMIT;
++    cv_text(cv, width * 0.94f - cv_text_w(build, scale), height - row * 0.6f, build, scale, C_DIM);
 +}
 +#endif
 +
@@ -654,7 +667,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
  }
  static void ov_raster(uint8_t *px, uint32_t w, uint32_t h, uint32_t sh) {
      memset(px, 0, (size_t)w * (h + sh) * 4);
-@@ -502,8 +626,12 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
+@@ -502,13 +639,27 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
  static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {
      float W = (float)g_sext.width, H = (float)g_sext.height, op = dm_overlay_opacity();
      struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); int64_t now = (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
@@ -667,20 +680,66 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
      float bx = g_ov.sp[SP_BLACK][0], by = g_ov.sp[SP_BLACK][1];
      if (menu >= 0 && !edit) {   // paused: the frame dimmed, the panel, and the menu button (which closes it)
          ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.55f);
-@@ -653,8 +781,10 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+         float r[4]; ov_menu_rect(W, H, r);
+         ov_rect(cb, r[0], r[1], r[0] + r[2], r[1] + r[3], 0, (float)(g_ov.h + g_ov.sh), (float)g_ov.pw, (float)(g_ov.h + g_ov.sh + g_ov.ph), 1);
++#if defined(DM_LINUX_DESKTOP)
++        // Highlight with an existing atlas texel. Up/down doesn't re-rasterize or upload the panel.
++        int selection = menu & MENU_ROW_MASK, tab = linux_menu_tab(selection);
++        int line = tab == TAB_ABOUT ? 6 : selection - linux_menu_start(tab) + 1;
++        float row = r[3] / MENU_PANEL_ROWS;
++        float wx = g_ov.sp[SP_WHITE][0], wy = g_ov.sp[SP_WHITE][1];
++        ov_rect(cb, r[0] + r[2] * 0.04f, r[1] + row * (line + 0.08f),
++                r[0] + r[2] * 0.96f, r[1] + row * (line + 0.92f),
++                wx - 2, wy - 2, wx + 2, wy + 2, 0.15f);
++#endif
+     } else if (edit) ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.30f);
+     const ov_theme *th = g_tt[g_ov.lay].ready == 1 ? g_tt[g_ov.lay].t : NULL; int tbound = 0;   // (the theme's texture bound)
+     if ((menu < 0 || edit) && mode == 1 && th) {
+@@ -588,6 +739,12 @@ static void ov_theme_upload(VkCommandBuffer cb, uint32_t k, int lay) {
+ }
+ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: this present's slot (its fence is not signalled yet)
+     uint32_t w = g_sext.width / 2, h = g_sext.height / 2; int lay = dm_overlay_layout();
++    int panel_key = menu;
++#if defined(DM_LINUX_DESKTOP)
++    if (h > 540) h = 540;
++    if (w > h * 16 / 9) w = h * 16 / 9;
++    panel_key &= ~MENU_ROW_MASK;
++#endif
+     if (!g_ov.dsl) {
+         VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+         VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 1, &b}; VKCHK(vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_ov.dsl));
+@@ -630,7 +787,13 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+         vkDeviceWaitIdle(V.dev);
+         if (g_ov.view) { vkDestroyImageView(V.dev, g_ov.view, NULL); vkDestroyImage(V.dev, g_ov.img, NULL); vkFreeMemory(V.dev, g_ov.mem, NULL); vkDestroyBuffer(V.dev, g_ov.up, NULL); vkFreeMemory(V.dev, g_ov.upm, NULL); }
+         g_ov.lay = lay; uint32_t sh = ov_layout_sprites(w, h); float mr[4]; ov_menu_rect((float)g_sext.width, (float)g_sext.height, mr);
+-        g_ov.pw = (uint32_t)(mr[2] / 2) + 1; g_ov.ph = (uint32_t)(mr[3] / 2) + 1; if (g_ov.pw > w) g_ov.pw = w;
++        float panel_scale = 0.5f;
++#if defined(DM_LINUX_DESKTOP)
++        panel_scale = (float)h / g_sext.height;
++#endif
++        g_ov.pw = (uint32_t)(mr[2] * panel_scale) + 1;
++        g_ov.ph = (uint32_t)(mr[3] * panel_scale) + 1;
++        if (g_ov.pw > w) g_ov.pw = w;
+         g_ov.gs = (uint32_t)fmaxf(2, roundf(h * 0.035f / 7)); g_ov.gh = 7 * g_ov.gs + 4;   // the counter's characters: 3.5% of the window's height
+         uint32_t th = h + sh + g_ov.ph + g_ov.gh;
+         VkImageCreateInfo ic = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, {w, th, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
+@@ -652,20 +815,23 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+         g_ov.uploaded = 0; g_ov.panel = -1;
      }
      uint32_t y0 = 0, rows = g_ov.h + g_ov.sh + g_ov.ph + g_ov.gh;   // the rows to upload
-     if (g_ov.uploaded && menu >= 0 && menu != g_ov.panel) {   // only the panel, after the last copy out of the buffer has run
+-    if (g_ov.uploaded && menu >= 0 && menu != g_ov.panel) {   // only the panel, after the last copy out of the buffer has run
 -        VkFence f[8]; uint32_t n = 0; for (uint32_t i = 0; i < 8; i++) if (i != k) f[n++] = g_pfence[i];
 -        vkWaitForFences(V.dev, n, f, 1, 1000000000ull);
++    if (g_ov.uploaded && menu >= 0 && panel_key != g_ov.panel) {   // only the panel, after the last copy out of the buffer has run
 +        // Only the submission that last copied from this mapped buffer matters.
 +        if (k != g_ov.upload_slot &&
 +            vkWaitForFences(V.dev, 1, &g_pfence[g_ov.upload_slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
 +            return 0;
          y0 = g_ov.h + g_ov.sh; rows = g_ov.ph; g_ov.uploaded = 0;
      }
-     if (menu >= 0 && menu != g_ov.panel) { ov_panel(menu); g_ov.panel = menu; }
-@@ -662,10 +792,11 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+-    if (menu >= 0 && menu != g_ov.panel) { ov_panel(menu); g_ov.panel = menu; }
++    if (menu >= 0 && panel_key != g_ov.panel) { ov_panel(menu); g_ov.panel = panel_key; }
+     if (!g_ov.uploaded) {
          VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, y0 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, g_ov.img, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
          vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
@@ -693,36 +752,66 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..8e66048448dd98c4f0f1ec41099a70b0
          g_ov.uploaded = 1;
      }
      return 1;
-@@ -727,13 +858,25 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
+@@ -727,16 +893,53 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
      vk_img_barrier_all(cb);   // after everything submitted before on this queue
      barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
      VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 -    vkCmdClearColorImage(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
      int cx = crop ? crop[0] : 0, cy = crop ? crop[1] : 0, cw = crop && crop[2] ? crop[2] : (int)im->w, ch = crop && crop[3] ? crop[3] : (int)im->h;
 -    double s = fmin((double)g_sext.width / cw, (double)g_sext.height / ch); int dw = (int)(cw * s), dh = (int)(ch * s), dx = ((int)g_sext.width - dw) / 2, dy = ((int)g_sext.height - dh) / 2;
-+    double s = fmin((double)g_sext.width / cw, (double)g_sext.height / ch);
++    int canvas_w = (int)g_sext.width, canvas_h = (int)g_sext.height;
 +    VkFilter filter = VK_FILTER_LINEAR;
++    int dw, dh;
 +#if defined(DM_LINUX_DESKTOP)
-+    int mode = linux_output_scale();
-+    if (mode == SCALE_INTEGER && s >= 1.0) s = floor(s);
++    int aspect = linux_output_aspect(), mode = linux_output_scale();
++    if (aspect != ASPECT_AUTO) {
++        int x, y;
++        linux_aspect_ratio(aspect, &x, &y);
++        int fit_h = canvas_w * y / x;
++        if (fit_h < canvas_h) canvas_h = fit_h > 0 ? fit_h : 1;
++        else canvas_w = canvas_h * x / y;
++    }
++    if (mode == SCALE_CROP) {
++        int crop_h = cw * canvas_h / canvas_w;
++        if (crop_h < ch) { int h = crop_h > 0 ? crop_h : 1; cy += (ch - h) / 2; ch = h; }
++        else { int w = ch * canvas_w / canvas_h; if (w < 1) w = 1; if (w < cw) { cx += (cw - w) / 2; cw = w; } }
++    }
 +    if (linux_nearest_filter()) filter = VK_FILTER_NEAREST;
 +#endif
-+    int dw = (int)(cw * s), dh = (int)(ch * s);
++    double s = fmin((double)canvas_w / cw, (double)canvas_h / ch);
 +#if defined(DM_LINUX_DESKTOP)
-+    if (mode == SCALE_STRETCH) { dw = (int)g_sext.width; dh = (int)g_sext.height; }
++    if (mode == SCALE_INTEGER && s >= 1.0) s = floor(s);
++#endif
++    dw = (int)(cw * s); dh = (int)(ch * s);
++#if defined(DM_LINUX_DESKTOP)
++    if (mode == SCALE_STRETCH || mode == SCALE_CROP) { dw = canvas_w; dh = canvas_h; }
 +#endif
 +    int dx = ((int)g_sext.width - dw) / 2, dy = ((int)g_sext.height - dh) / 2;
 +    if (dw != (int)g_sext.width || dh != (int)g_sext.height)
 +        vkCmdClearColorImage(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
      vk_pic_set((float)dx / g_sext.width, (float)dy / g_sext.height, (float)dw / g_sext.width, (float)dh / g_sext.height);
      VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
-     if (vk_window_bottom_up()) { b.srcOffsets[0].y = cy + ch; b.srcOffsets[1].y = cy; }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
+-    if (vk_window_bottom_up()) { b.srcOffsets[0].y = cy + ch; b.srcOffsets[1].y = cy; }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
 -    vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
++    if (vk_window_bottom_up()) {
++        int base_y = crop ? crop[1] : 0, full_h = crop && crop[3] ? crop[3] : (int)im->h;
++        int y1 = base_y + full_h - (cy - base_y);
++        b.srcOffsets[0].y = y1; b.srcOffsets[1].y = y1 - ch;
++    }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
 +    vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, filter);
      VkImageLayout lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
      int ovm = dm_overlay_visible(), menu = dm_menu_state(), fps = dm_overlay_fps();
-     if ((ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx))) {   // without dynamic rendering, only with the image's framebuffer
-@@ -845,15 +988,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+-    if ((ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx))) {   // without dynamic rendering, only with the image's framebuffer
++    int draw_overlay = ovm || menu >= 0 || fps;
++#if defined(DM_LINUX_DESKTOP)
++    // Prepare the atlas before the first menu open so it needs only a panel update.
++    if (!draw_overlay && !g_ov.uploaded) overlay_ready(cb, k, -1);
++#endif
++    if (draw_overlay && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx))) {   // without dynamic rendering, only with the image's framebuffer
+         barrier(cb, g_simg[idx], lay, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL); lay = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+         VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, NULL, g_sview[idx], lay, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED, VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE};
+         VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, {{0, 0}, g_sext}, 1, 0, 1, &ca, NULL, NULL};
+@@ -845,15 +1048,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
      pthread_mutex_unlock(&g_pq_mu);
      return n;
  }
@@ -1108,13 +1197,14 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90f7a804b7
+index 0000000000000000000000000000000000000000..12a9af463da190b73f76d63d431bec3e3752d466
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,571 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <math.h>
++#include <pthread.h>
 +#include <stdatomic.h>
 +#include <unistd.h>
 +#include "hle.h"
@@ -1179,11 +1269,13 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +
 +// Main thread owns selection and input. The renderer reads one atomic snapshot.
 +static atomic_int menu_snapshot = -1;
-+static atomic_int show_fps, present_preference, output_scale, nearest_filter, aniso_override;
++static pthread_mutex_t settings_mutex = PTHREAD_MUTEX_INITIALIZER;
++static linux_menu_settings menu_settings;
++static unsigned menu_revision;
++static atomic_int show_fps, present_preference, output_scale, nearest_filter, aniso_override, output_aspect;
 +static int window_size, muted, labeled_buttons, invert_y;
-+static const int window_widths[] = {1280, 1600, 1920, 2560, 3840};
 +static const int window_heights[] = {720, 900, 1080, 1440, 2160};
-+static int fullscreen = 1;
++static int display_mode = DISPLAY_FULLSCREEN;
 +static int menu_open, menu_row, volume = 100, deadzone = 15;
 +static uint64_t previous_navigation, repeated_direction;
 +static Uint64 repeat_at;
@@ -1202,8 +1294,8 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +    char version[3];
 +    int screen, mode, gain, fps, zone, size, scale, filter, mute, layout, invert;
 +    if (fscanf(file, "%2s %d %d %d %d %d", version, &screen, &mode, &gain, &fps, &zone) == 6 &&
-+        (!strcmp(version, "v1") || !strcmp(version, "v2") || !strcmp(version, "v3"))) {
-+        fullscreen = !!screen;
++        (!strcmp(version, "v1") || !strcmp(version, "v2") || !strcmp(version, "v3") || !strcmp(version, "v4"))) {
++        display_mode = !strcmp(version, "v4") ? limit_setting(screen, 0, DISPLAY_OPTIONS - 1) : !!screen;
 +        atomic_store(&present_preference, limit_setting(mode, PRESENT_AUTO, PRESENT_OPTIONS - 1));
 +        volume = limit_setting(gain, 0, 100);
 +        atomic_store(&show_fps, !!fps);
@@ -1216,8 +1308,10 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +            muted = !!mute;
 +            labeled_buttons = !!layout;
 +            invert_y = !!invert;
-+            if (!strcmp(version, "v3") && fscanf(file, "%d", &filter) == 1)
++            if ((!strcmp(version, "v3") || !strcmp(version, "v4")) && fscanf(file, "%d", &filter) == 1)
 +                atomic_store(&aniso_override, !!filter);
++            if (!strcmp(version, "v4") && fscanf(file, "%d", &scale) == 1)
++                atomic_store(&output_aspect, limit_setting(scale, 0, ASPECT_OPTIONS - 1));
 +        }
 +    }
 +    fclose(file);
@@ -1229,10 +1323,10 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +    if (fd < 0) { LOG("Could not create Linux settings file"); return; }
 +    FILE *file = fdopen(fd, "w");
 +    if (!file) { close(fd); unlink(path); return; }
-+    int written = fprintf(file, "v3 %d %d %d %d %d %d %d %d %d %d %d %d\n", fullscreen,
++    int written = fprintf(file, "v4 %d %d %d %d %d %d %d %d %d %d %d %d %d\n", display_mode,
 +                          atomic_load(&present_preference), volume, atomic_load(&show_fps), deadzone,
 +                          window_size, atomic_load(&output_scale), atomic_load(&nearest_filter),
-+                          muted, labeled_buttons, invert_y, atomic_load(&aniso_override));
++                          muted, labeled_buttons, invert_y, atomic_load(&aniso_override), linux_output_aspect());
 +    if (fclose(file) || written < 0 || rename(path, "settings.cfg")) {
 +        unlink(path);
 +        LOG("Could not save Linux settings");
@@ -1240,8 +1334,10 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +}
 +
 +static void apply_window_size(void) {
-+    if (fullscreen) return;
-+    int width = window_widths[window_size], height = window_heights[window_size];
++    if (display_mode != DISPLAY_WINDOW) return;
++    int x, y;
++    linux_aspect_ratio(linux_output_aspect(), &x, &y);
++    int height = window_heights[window_size], width = height * x / y;
 +    int display = SDL_GetWindowDisplayIndex(window);
 +    SDL_Rect bounds;
 +    if (display >= 0 && SDL_GetDisplayUsableBounds(display, &bounds) == 0) {
@@ -1256,17 +1352,56 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +            height = (int)(height * scale);
 +        }
 +    }
-+    SDL_SetWindowSize(window, width, height);
++    int old_width, old_height;
++    SDL_GetWindowSize(window, &old_width, &old_height);
++    if (old_width != width || old_height != height) SDL_SetWindowSize(window, width, height);
 +    if (display >= 0)
 +        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
 +}
 +
-+static void set_fullscreen(int value) {
-+    if (SDL_SetWindowFullscreen(window, value ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) == 0) {
-+        fullscreen = value;
++// Use only a contiguous horizontal row of displays with matching heights.
++static SDL_Rect span_bounds(int display) {
++    SDL_Rect span = {0};
++    if (SDL_GetDisplayBounds(display, &span) < 0) return span;
++    int count = SDL_GetNumVideoDisplays();
++    for (int joined = 1; joined < count; ++joined) {
++        SDL_Rect adjacent;
++        int found = 0;
++        for (int index = 0; index < count; ++index) {
++            if (SDL_GetDisplayBounds(index, &adjacent) < 0 ||
++                adjacent.y != span.y || adjacent.h != span.h) continue;
++            if (adjacent.x + adjacent.w == span.x || span.x + span.w == adjacent.x) {
++                span.x = SDL_min(span.x, adjacent.x);
++                span.w += adjacent.w;
++                found = 1;
++                break;
++            }
++        }
++        if (!found) break;
++    }
++    return span;
++}
++
++static void set_display_mode(int mode) {
++    int display = SDL_GetWindowDisplayIndex(window);
++    SDL_Rect span = {0};
++    if (mode == DISPLAY_SPAN) {
++        span = span_bounds(display);
++        if (!span.w) return;
++    }
++    if (SDL_SetWindowFullscreen(window, mode == DISPLAY_FULLSCREEN ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) < 0) {
++        LOG("SDL display mode: %s", SDL_GetError());
++        return;
++    }
++    display_mode = mode;
++    SDL_SetWindowBordered(window, mode != DISPLAY_SPAN ? SDL_TRUE : SDL_FALSE);
++    SDL_SetWindowResizable(window, mode == DISPLAY_WINDOW ? SDL_TRUE : SDL_FALSE);
++    if (mode == DISPLAY_SPAN) {
++        SDL_SetWindowSize(window, span.w, span.h);
++        SDL_SetWindowPosition(window, span.x, span.y);
++    } else {
 +        apply_window_size();
 +    }
-+    else LOG("SDL display mode: %s", SDL_GetError());
 +}
 +
 +unsigned linux_window_generation(void) { return atomic_load(&window_generation); }
@@ -1285,18 +1420,33 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +    apply_window_size();
 +}
 +
++int linux_output_aspect(void) { return atomic_load(&output_aspect); }
 +int linux_output_scale(void) { return atomic_load(&output_scale); }
 +int linux_nearest_filter(void) { return atomic_load(&nearest_filter); }
 +int linux_present_preference(void) { return atomic_load(&present_preference); }
 +int dm_menu_state(void) { return atomic_load(&menu_snapshot); }
 +int dm_overlay_fps(void) { return atomic_load(&show_fps) && dm_menu_state() < 0; }
 +
-+static void publish_menu(void) {
-+    int state = menu_row | (atomic_load(&show_fps) << 4) | (volume << 5) |
-+                (deadzone << 12) | (fullscreen << 18) | (linux_present_preference() << 19) |
-+                ((window_size & 3) << 21) | (linux_output_scale() << 23) | (linux_nearest_filter() << 25) |
-+                (muted << 26) | (labeled_buttons << 27) | (invert_y << 28) | ((window_size >> 2) << 29) | (linux_aniso_override() << 30);
-+    atomic_store(&menu_snapshot, menu_open ? state : -1);
++void linux_menu_read(linux_menu_settings *settings) {
++    pthread_mutex_lock(&settings_mutex);
++    *settings = menu_settings;
++    pthread_mutex_unlock(&settings_mutex);
++}
++
++static void publish_menu(int refresh_panel) {
++    if (refresh_panel) {
++        pthread_mutex_lock(&settings_mutex);
++        menu_settings = (linux_menu_settings){
++            .fps = atomic_load(&show_fps), .volume = volume, .deadzone = deadzone,
++            .display = display_mode, .size = window_size, .present = linux_present_preference(),
++            .scale = linux_output_scale(), .aspect = linux_output_aspect(),
++            .nearest = linux_nearest_filter(), .muted = muted, .labeled = labeled_buttons,
++            .invert_y = invert_y, .aniso = linux_aniso_override(),
++        };
++        menu_revision = (menu_revision + 32u) & 0x7fffffe0u;
++        pthread_mutex_unlock(&settings_mutex);
++    }
++    atomic_store(&menu_snapshot, menu_open ? (int)(menu_revision | menu_row) : -1);
 +    dm_overlay_redraw();
 +}
 +
@@ -1316,7 +1466,7 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +        dm_audio_suspend(0);
 +        dm_movie_hold(0);
 +    }
-+    publish_menu();
++    publish_menu(1);
 +}
 +
 +static int stick_axis(int value) {
@@ -1336,8 +1486,8 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +    int tab = linux_menu_tab(menu_row);
 +    int page = !!(pressed & DM_BTN_R) - !!(pressed & DM_BTN_L);
 +    if (page) {
-+        menu_row = linux_menu_start((tab + page + 4) % 4);
-+        publish_menu();
++        menu_row = linux_menu_start((tab + page + MENU_TABS) % MENU_TABS);
++        publish_menu(1);
 +        return;
 +    }
 +    int first = linux_menu_start(tab), last = linux_menu_start(tab + 1);
@@ -1355,7 +1505,7 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +            break;
 +        }
 +        case MENU_ANISO: set_aniso(!linux_aniso_override()); break;
-+        case MENU_DISPLAY: set_fullscreen(!fullscreen); break;
++        case MENU_DISPLAY: set_display_mode((display_mode + direction + DISPLAY_OPTIONS) % DISPLAY_OPTIONS); break;
 +        case MENU_WINDOW_SIZE:
 +            window_size = (window_size + direction + SIZE_OPTIONS) % SIZE_OPTIONS;
 +            apply_window_size();
@@ -1365,6 +1515,10 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +            break;
 +        case MENU_SCALE:
 +            atomic_store(&output_scale, (linux_output_scale() + direction + SCALE_OPTIONS) % SCALE_OPTIONS);
++            break;
++        case MENU_ASPECT:
++            atomic_store(&output_aspect, (linux_output_aspect() + direction + ASPECT_OPTIONS) % ASPECT_OPTIONS);
++            apply_window_size();
 +            break;
 +        case MENU_FILTER: atomic_store(&nearest_filter, !linux_nearest_filter()); break;
 +        case MENU_VOLUME: volume = limit_setting(volume + direction * 5, 0, 100); break;
@@ -1376,7 +1530,8 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +        case MENU_RESET:
 +            if (!accept) break;
 +            apply_preset(PRESET_BALANCED);
-+            set_fullscreen(1);
++            atomic_store(&output_aspect, ASPECT_AUTO);
++            set_display_mode(DISPLAY_FULLSCREEN);
 +            atomic_store(&show_fps, 0);
 +            volume = 100;
 +            deadzone = 15;
@@ -1386,7 +1541,34 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +        linux_audio_set_volume(muted ? 0 : volume);
 +        save_settings();
 +    }
-+    if (pressed) publish_menu();
++    if (direction || (pressed & (DM_BTN_UP | DM_BTN_DOWN))) publish_menu(direction != 0);
++}
++
++static void menu_click(int x, int y) {
++    if (!menu_open) return;
++    int width, height;
++    SDL_GetWindowSize(window, &width, &height);
++    float panel[4], close[4];
++    ov_menu_rect(width, height, panel);
++    float px = x - panel[0], py = y - panel[1];
++    linux_close_rect(panel[2], panel[3], close);
++    if (px >= close[0] && px < close[0] + close[2] && py >= close[1] && py < close[1] + close[3]) {
++        change_menu_visibility(0);
++        return;
++    }
++    if (px < 0 || py < 0 || px >= panel[2] || py >= panel[3]) return;
++    int row = (int)(py * MENU_PANEL_ROWS / panel[3]);
++    if (!row && px < panel[2] * 0.9f) {
++        menu_row = linux_menu_start((int)(px * MENU_TABS / (panel[2] * 0.9f)));
++        publish_menu(1);
++    } else if (row > 0) {
++        int tab = linux_menu_tab(menu_row);
++        int item = linux_menu_start(tab) + row - 1;
++        if (tab == TAB_ABOUT && row != 6) return;
++        if (item >= linux_menu_start(tab + 1) && tab != TAB_ABOUT) return;
++        menu_row = tab == TAB_ABOUT ? MENU_QUIT : item;
++        menu_input(DM_BTN_A, 1, 0);
++    }
 +}
 +
 +struct controller_state {
@@ -1546,20 +1728,20 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0)
 +        die("SDL initialization: %s", SDL_GetError());
 +    load_settings();
-+    if (getenv("DM_LINUX_WINDOWED")) fullscreen = 0;
++    if (getenv("DM_LINUX_WINDOWED")) display_mode = DISPLAY_WINDOW;
 +    linux_audio_set_volume(muted ? 0 : volume);
 +    Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
-+    if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
++    if (display_mode == DISPLAY_FULLSCREEN) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 +    window = SDL_CreateWindow(DM_GAME_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-+                              window_widths[window_size], window_heights[window_size], flags);
-+    if (!window && fullscreen) {
-+        fullscreen = 0;
++                              window_heights[window_size] * 16 / 9, window_heights[window_size], flags);
++    if (!window && display_mode == DISPLAY_FULLSCREEN) {
++        display_mode = DISPLAY_WINDOW;
 +        window = SDL_CreateWindow(DM_GAME_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-+                                  window_widths[window_size], window_heights[window_size], flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP);
++                                  window_heights[window_size] * 16 / 9, window_heights[window_size], flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP);
 +    }
 +    if (!window) die("SDL window: %s", SDL_GetError());
-+    apply_window_size();
-+    LOG("SDL video backend %s, display %s", SDL_GetCurrentVideoDriver(), fullscreen ? "fullscreen" : "windowed");
++    set_display_mode(display_mode);
++    LOG("SDL video backend %s, display %d", SDL_GetCurrentVideoDriver(), display_mode);
 +    if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, NULL))
 +        die("SDL Vulkan extensions: %s", SDL_GetError());
 +    instance_extensions = calloc(extension_count, sizeof *instance_extensions);
@@ -1576,6 +1758,8 @@ index 0000000000000000000000000000000000000000..607425e113cf5ceb2742b9fc4520ca90
 +        SDL_Event event;
 +        while (SDL_PollEvent(&event)) {
 +            if (event.type == SDL_QUIT) exit(0);
++            if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT)
++                menu_click(event.button.x, event.button.y);
 +            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
 +                atomic_fetch_add(&window_generation, 1);
 +                dm_overlay_redraw();
@@ -1611,32 +1795,63 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
      (void)input; (void)output;
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..997226d18300ab44716b5777d35699b684473891
+index 0000000000000000000000000000000000000000..92c141c11ba709a873eab521de19253e53cfd1bc
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,70 @@
 +#pragma once
 +
 +#include <vulkan/vulkan_core.h>
++#include "overlay_layout.h"
 +
 +const char **linux_window_extensions(unsigned *count);
 +VkSurfaceKHR linux_window_surface(VkInstance instance);
 +VkSurfaceKHR linux_probe_surface(VkInstance instance);
 +
-+enum { MENU_RESUME, MENU_PRESET, MENU_DISPLAY, MENU_WINDOW_SIZE, MENU_SCALE,
++enum { MENU_RESUME, MENU_PRESET, MENU_DISPLAY, MENU_WINDOW_SIZE, MENU_SCALE, MENU_ASPECT,
 +       MENU_PRESENT, MENU_FILTER, MENU_ANISO, MENU_FPS, MENU_VOLUME, MENU_MUTE,
 +       MENU_DEADZONE, MENU_LAYOUT, MENU_INVERT_Y, MENU_RESET, MENU_QUIT, MENU_ROWS };
-+enum { SCALE_FIT, SCALE_INTEGER, SCALE_STRETCH, SCALE_OPTIONS };
++enum { SCALE_FIT, SCALE_INTEGER, SCALE_STRETCH, SCALE_CROP, SCALE_OPTIONS };
 +enum { SIZE_720, SIZE_900, SIZE_1080, SIZE_1440, SIZE_2160, SIZE_OPTIONS };
 +enum { PRESET_BALANCED, PRESET_PERFORMANCE, PRESET_QUALITY, PRESET_CUSTOM };
 +
++enum { ASPECT_AUTO, ASPECT_16_9, ASPECT_16_10, ASPECT_21_9, ASPECT_32_9, ASPECT_48_9, ASPECT_OPTIONS };
++enum { DISPLAY_WINDOW, DISPLAY_FULLSCREEN, DISPLAY_SPAN, DISPLAY_OPTIONS };
++enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_AUDIO, TAB_CONTROLS, TAB_ABOUT, MENU_TABS };
++enum { MENU_ROW_MASK = 31, MENU_PANEL_ROWS = 10 };
++
 +static inline int linux_menu_tab(int row) {
-+    return row < MENU_PRESENT ? 0 : row < MENU_VOLUME ? 1 : row < MENU_DEADZONE ? 2 : 3;
++    if (row < MENU_PRESENT) return TAB_DISPLAY;
++    if (row < MENU_VOLUME) return TAB_GRAPHICS;
++    if (row < MENU_DEADZONE) return TAB_AUDIO;
++    return row < MENU_QUIT ? TAB_CONTROLS : TAB_ABOUT;
 +}
++
 +static inline int linux_menu_start(int tab) {
-+    const int rows[] = {MENU_RESUME, MENU_PRESENT, MENU_VOLUME, MENU_DEADZONE, MENU_ROWS};
++    const int rows[] = {MENU_RESUME, MENU_PRESENT, MENU_VOLUME, MENU_DEADZONE, MENU_QUIT, MENU_ROWS};
 +    return rows[tab];
 +}
++
++static inline void linux_aspect_ratio(int aspect, int *width, int *height) {
++    static const int widths[] = {16, 16, 16, 21, 32, 48};
++    static const int heights[] = {9, 9, 10, 9, 9, 9};
++    *width = widths[aspect];
++    *height = heights[aspect];
++}
++
++static inline void linux_close_rect(float width, float height, float rect[4]) {
++    rect[0] = width * 0.91f;
++    rect[1] = height * 0.02f;
++    rect[2] = width * 0.07f;
++    rect[3] = height * 0.06f;
++}
++
++typedef struct {
++    int fps, volume, deadzone, display, size, present, scale, aspect;
++    int nearest, muted, labeled, invert_y, aniso;
++} linux_menu_settings;
++void linux_menu_read(linux_menu_settings *settings);
++int linux_output_aspect(void);
 +
 +int linux_aniso_override(void);
 +void linux_invalidate_samplers(void);

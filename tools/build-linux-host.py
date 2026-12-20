@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the Linux arm64 host after applying linux-arm64-headless.patch."""
 import argparse
+import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -22,7 +23,8 @@ def main():
     objects_dir = out / "obj"
     objects_dir.mkdir(parents=True, exist_ok=True)
     game = "010025D01221A000"
-    profiles = Path(__file__).resolve().parents[1] / "profiles"
+    repo = Path(__file__).resolve().parents[1]
+    profiles = repo / "profiles"
     env = {**os.environ, "DM_GAMES_DIR": str(profiles), "DM_GAMES_FIRST": "1"}
     subprocess.run(
         [sys.executable, dm / "games/game.py", "header", game, out / "game_profile.h"],
@@ -47,6 +49,14 @@ def main():
     platform_sources = [dm / "linux/media_headless.c"]
     libraries = ["-pthread", "-ldl", "-lm"]
     if args.desktop:
+        linux_package = repo / "packaging/linux-qemu"
+        version = (linux_package / "VERSION").read_text(encoding="utf-8").strip()
+        result = subprocess.run(["git", "-C", repo, "rev-parse", "--short=8", "HEAD"],
+                                capture_output=True, text=True, check=False)
+        commit = result.stdout.strip() if result.returncode == 0 else "unknown"
+        (out / "recomp_build.h").write_text(
+            f"#define RECOMP_VERSION {json.dumps('v' + version)}\n"
+            f"#define RECOMP_COMMIT {json.dumps(commit)}\n", encoding="utf-8")
         subprocess.run(
             [sys.executable, dm / "android/tools/android_profile.py", "header",
              game, out / "android_profile.h"],
@@ -58,7 +68,7 @@ def main():
         c_flags += shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True))
         libraries += shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2"], text=True))
         source_patterns.append("android/gfx_vk*.c")
-        bridge = Path(__file__).resolve().parents[1] / "packaging/linux-qemu/controller-guest.c"
+        bridge = linux_package / "controller-guest.c"
         platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c", bridge]
         libraries += ["-lastcenc", "-lstdc++"]
         for shader in sorted((dm / "android/shaders").glob("*.*")):
