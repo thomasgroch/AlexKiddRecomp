@@ -104,7 +104,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends desktop-file-utils squashfs-tools
-          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" 0.3.0 dist
+          tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" 0.4.0 dist
       - name: Smoke test the packed ARM runtime
         run: |
           mkdir "$RUNNER_TEMP/packed"

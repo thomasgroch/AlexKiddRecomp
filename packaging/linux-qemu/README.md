@@ -40,10 +40,20 @@ fornece ao jogar.
 ## ⚙️ Ajustes e desempenho
 
 O jogo abre em **tela cheia**. Pressione **F1**, **Guide** ou **Start + Select**
-para alternar tela cheia/janela, modo de apresentação, volume, FPS na tela
-e zona morta. O menu também restaura os padrões e fecha o jogo.
-O direcional navega, **A** confirma e **B** volta. O launcher guarda os
-ajustes junto aos saves.
+para abrir os ajustes. Troque de aba com **L/R** no controle ou
+**Page Up/Page Down** no teclado. O direcional navega, **A** confirma
+e **B** volta ao jogo.
+
+- **Display** ajusta tela cheia, tamanho da janela, apresentação Vulkan,
+  escala da imagem, filtro de saída e contador de FPS.
+- **Audio** ajusta volume em passos de 5% e silencia sem perder o volume.
+- **Controls** ajusta a zona morta, o mapeamento A/B/X/Y por posição ou
+  letra e a inversão vertical dos analógicos. Também restaura os padrões
+  e fecha o jogo.
+
+Os ajustes ficam no diretório de dados. A v0.4.0 lê as preferências da
+v0.3.0. A escala inteira usa o maior múltiplo que cabe na tela e mantém
+a proporção em telas menores que a imagem original.
 
 **Auto** prefere Vulkan mailbox quando o driver oferece esse modo e usa
 VSync como alternativa. **Low latency** pede apresentação imediata (que
