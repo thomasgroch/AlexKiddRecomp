@@ -60,7 +60,7 @@ jobs:
       - name: Instalar dependências SDL2 e Vulkan
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev libastcenc-dev glslc mesa-vulkan-drivers xvfb xauth
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libx11-dev libastcenc-dev glslc mesa-vulkan-drivers xvfb xauth
       - name: Compilar runtime gráfico Linux ARM64
         run: |
           git -C nx2android apply ../patches/linux-arm64-desktop.patch

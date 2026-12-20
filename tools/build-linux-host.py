@@ -69,8 +69,9 @@ def main():
         libraries += shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2"], text=True))
         source_patterns.append("android/gfx_vk*.c")
         bridge = linux_package / "controller-guest.c"
-        platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c", bridge]
-        libraries += ["-lastcenc", "-lstdc++"]
+        platform_sources += [dm / "linux/front_sdl.c", dm / "linux/audio_sdl.c",
+                             dm / "linux/menu_x11.c", bridge]
+        libraries += ["-lastcenc", "-lstdc++", "-lX11"]
         for shader in sorted((dm / "android/shaders").glob("*.*")):
             spv = out / (shader.name + ".spv")
             subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", shader, "-o", spv], check=True)

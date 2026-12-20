@@ -445,7 +445,7 @@ index 31f05dbfab048cbf67b5beab83465a27f7dd848f..8b30a52421a1c2cf20cc8dccebb962f9
      }
      if (g_watch_off >= 0) { char w[96]; snprintf(w, sizeof w, "buffer copy %s (buffer %#llx, %dx%d)", to_texture ? "destination" : "source", (unsigned long long)c->src, c->r.width, c->r.height); vk_watch(im, w); }
 diff --git a/nxnative/dm/android/gfx_vk_present.c b/nxnative/dm/android/gfx_vk_present.c
-index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f120f022aba 100644
+index 816c47854db22f576bf2a0378fede8a452c3754b..f11c5866862aa2f7ee2b0168ded1f8e46ba7a416 100644
 --- a/nxnative/dm/android/gfx_vk_present.c
 +++ b/nxnative/dm/android/gfx_vk_present.c
 @@ -3,7 +3,15 @@
@@ -591,7 +591,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
  static VkRenderPass ov_rp(void) {
      static VkFormat fmt; if (g_ov.rp && fmt == g_sfmt) return g_ov.rp;
      if (g_ov.rp) { vkDestroyRenderPass(V.dev, g_ov.rp, NULL); g_ov.rp = VK_NULL_HANDLE; }   // the swapchain's format changed (g_want); swap_destroy dropped its framebuffers
-@@ -398,13 +473,75 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
+@@ -398,13 +473,80 @@ static void ov_save_panel(const ov_canvas *cv, int st) {
          if (q->style == OVS_TITLE) cv_rrect(cv, r[0], r[1] + rh - 1, r[0] + rw, r[1] + rh, 0.5f, C_LINE);
      }
  }
@@ -651,6 +651,11 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
 +    const char *build = RECOMP_VERSION "  " RECOMP_COMMIT;
 +    cv_text(cv, width * 0.94f - cv_text_w(build, scale), height - row * 0.6f, build, scale, C_DIM);
 +}
++
++void linux_raster_menu(uint8_t *pixels, int width, int height, int state) {
++    ov_canvas canvas = {pixels, width, 0, 0, width, height};
++    ov_linux_panel(&canvas, state);
++}
 +#endif
 +
  static void ov_panel(int st) {   // the pause menu, the text entry or the layout editor, for menu state st (dm_menu_state), into the panel's rows of the upload buffer
@@ -667,7 +672,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
  }
  static void ov_raster(uint8_t *px, uint32_t w, uint32_t h, uint32_t sh) {
      memset(px, 0, (size_t)w * (h + sh) * 4);
-@@ -502,13 +639,27 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
+@@ -502,13 +644,27 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
  static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {
      float W = (float)g_sext.width, H = (float)g_sext.height, op = dm_overlay_opacity();
      struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); int64_t now = (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
@@ -695,7 +700,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
      } else if (edit) ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.30f);
      const ov_theme *th = g_tt[g_ov.lay].ready == 1 ? g_tt[g_ov.lay].t : NULL; int tbound = 0;   // (the theme's texture bound)
      if ((menu < 0 || edit) && mode == 1 && th) {
-@@ -588,6 +739,12 @@ static void ov_theme_upload(VkCommandBuffer cb, uint32_t k, int lay) {
+@@ -588,6 +744,12 @@ static void ov_theme_upload(VkCommandBuffer cb, uint32_t k, int lay) {
  }
  static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: this present's slot (its fence is not signalled yet)
      uint32_t w = g_sext.width / 2, h = g_sext.height / 2; int lay = dm_overlay_layout();
@@ -708,7 +713,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
      if (!g_ov.dsl) {
          VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
          VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 1, &b}; VKCHK(vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_ov.dsl));
-@@ -630,7 +787,13 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+@@ -630,7 +792,13 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
          vkDeviceWaitIdle(V.dev);
          if (g_ov.view) { vkDestroyImageView(V.dev, g_ov.view, NULL); vkDestroyImage(V.dev, g_ov.img, NULL); vkFreeMemory(V.dev, g_ov.mem, NULL); vkDestroyBuffer(V.dev, g_ov.up, NULL); vkFreeMemory(V.dev, g_ov.upm, NULL); }
          g_ov.lay = lay; uint32_t sh = ov_layout_sprites(w, h); float mr[4]; ov_menu_rect((float)g_sext.width, (float)g_sext.height, mr);
@@ -723,7 +728,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
          g_ov.gs = (uint32_t)fmaxf(2, roundf(h * 0.035f / 7)); g_ov.gh = 7 * g_ov.gs + 4;   // the counter's characters: 3.5% of the window's height
          uint32_t th = h + sh + g_ov.ph + g_ov.gh;
          VkImageCreateInfo ic = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, {w, th, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
-@@ -652,20 +815,23 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
+@@ -652,20 +820,23 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
          g_ov.uploaded = 0; g_ov.panel = -1;
      }
      uint32_t y0 = 0, rows = g_ov.h + g_ov.sh + g_ov.ph + g_ov.gh;   // the rows to upload
@@ -752,7 +757,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
          g_ov.uploaded = 1;
      }
      return 1;
-@@ -727,16 +893,53 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
+@@ -727,16 +898,56 @@ static void present_window(vkimg_t *im, const int crop[4], double period, uint64
      vk_img_barrier_all(cb);   // after everything submitted before on this queue
      barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
      VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -802,6 +807,9 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
      VkImageLayout lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
      int ovm = dm_overlay_visible(), menu = dm_menu_state(), fps = dm_overlay_fps();
 -    if ((ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx))) {   // without dynamic rendering, only with the image's framebuffer
++#if defined(DM_LINUX_DESKTOP)
++    if (linux_menu_uses_x11()) menu = -1;
++#endif
 +    int draw_overlay = ovm || menu >= 0 || fps;
 +#if defined(DM_LINUX_DESKTOP)
 +    // Prepare the atlas before the first menu open so it needs only a panel update.
@@ -811,7 +819,7 @@ index 816c47854db22f576bf2a0378fede8a452c3754b..652425df3c1886e0e7a556464af82f12
          barrier(cb, g_simg[idx], lay, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL); lay = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
          VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, NULL, g_sview[idx], lay, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED, VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE};
          VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, {{0, 0}, g_sext}, 1, 0, 1, &ca, NULL, NULL};
-@@ -845,15 +1048,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
+@@ -845,15 +1056,19 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
      pthread_mutex_unlock(&g_pq_mu);
      return n;
  }
@@ -1197,10 +1205,10 @@ index 0000000000000000000000000000000000000000..c631e2f83dac01a2a7da15cf2e387d14
 +}
 diff --git a/nxnative/dm/linux/front_sdl.c b/nxnative/dm/linux/front_sdl.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..12a9af463da190b73f76d63d431bec3e3752d466
+index 0000000000000000000000000000000000000000..038a83c1c86361ba29fd53df6aa400de3145c9cb
 --- /dev/null
 +++ b/nxnative/dm/linux/front_sdl.c
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,575 @@
 +#include <SDL.h>
 +#include <SDL_vulkan.h>
 +#include <math.h>
@@ -1446,8 +1454,11 @@ index 0000000000000000000000000000000000000000..12a9af463da190b73f76d63d431bec3e
 +        menu_revision = (menu_revision + 32u) & 0x7fffffe0u;
 +        pthread_mutex_unlock(&settings_mutex);
 +    }
-+    atomic_store(&menu_snapshot, menu_open ? (int)(menu_revision | menu_row) : -1);
-+    dm_overlay_redraw();
++    int state = menu_open ? (int)(menu_revision | menu_row) : -1;
++    if (state >= 0) linux_x11_menu_draw(window, state);
++    atomic_store(&menu_snapshot, state);
++    if (state < 0) linux_x11_menu_draw(window, state);
++    if (!linux_menu_uses_x11()) dm_overlay_redraw();
 +}
 +
 +static void change_menu_visibility(int open) {
@@ -1762,6 +1773,7 @@ index 0000000000000000000000000000000000000000..12a9af463da190b73f76d63d431bec3e
 +                menu_click(event.button.x, event.button.y);
 +            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
 +                atomic_fetch_add(&window_generation, 1);
++                if (menu_open) linux_x11_menu_draw(window, dm_menu_state());
 +                dm_overlay_redraw();
 +            }
 +            if (event.type == SDL_CONTROLLERDEVICEADDED || event.type == SDL_CONTROLLERDEVICEREMOVED)
@@ -1793,12 +1805,129 @@ index bd45952dbf99df585cbd7ec2dab6173126bfc2be..448609d4174ab572b4d10eba2930fa3c
  OSStatus AudioConverterNew(const AudioStreamBasicDescription *input, const AudioStreamBasicDescription *output,
                             AudioConverterRef *converter) {
      (void)input; (void)output;
+diff --git a/nxnative/dm/linux/menu_x11.c b/nxnative/dm/linux/menu_x11.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb3fd98aabdc4cbf16099b2b5c6b6b7af7b8c52d
+--- /dev/null
++++ b/nxnative/dm/linux/menu_x11.c
+@@ -0,0 +1,111 @@
++#include <SDL.h>
++#include <SDL_syswm.h>
++#include <X11/Xutil.h>
++#include <stdatomic.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include "window_sdl.h"
++
++static struct {
++    Display *display;
++    Window panel;
++    Visual *visual;
++    GC gc;
++    Pixmap base, frame;
++    int depth, x, y, width, height, revision, selected;
++} menu = {.revision = -1, .selected = -1};
++static atomic_int active;
++
++int linux_menu_uses_x11(void) { return atomic_load(&active); }
++
++static int open_panel(SDL_Window *window) {
++    SDL_SysWMinfo info;
++    SDL_VERSION(&info.version);
++    if (!SDL_GetWindowWMInfo(window, &info) || info.subsystem != SDL_SYSWM_X11) return 0;
++    Display *display = info.info.x11.display;
++    Window parent = info.info.x11.window;
++    XWindowAttributes attributes;
++    if (!XGetWindowAttributes(display, parent, &attributes) || attributes.visual->class != TrueColor ||
++        attributes.visual->red_mask != 0xff0000 || attributes.visual->green_mask != 0x00ff00 ||
++        attributes.visual->blue_mask != 0x0000ff) return 0;
++    menu.display = display;
++    menu.visual = attributes.visual;
++    menu.depth = attributes.depth;
++    // No input event mask: keyboard and pointer events continue to reach the SDL parent.
++    menu.panel = XCreateSimpleWindow(display, parent, 0, 0, 1, 1, 0, 0, 0);
++    XGCValues values = {.graphics_exposures = False};
++    menu.gc = XCreateGC(display, menu.panel, GCGraphicsExposures, &values);
++    return menu.panel && menu.gc;
++}
++
++static int update_base(int state, int width, int height, int resized) {
++    uint32_t *pixels = calloc((size_t)width * height, sizeof *pixels);
++    if (!pixels) return 0;
++    XImage *image = XCreateImage(menu.display, menu.visual, menu.depth, ZPixmap, 0,
++                                 (char *)pixels, width, height, 32, 0);
++    if (!image) { free(pixels); return 0; }
++    if (image->bits_per_pixel != 32 || image->byte_order != LSBFirst || image->bytes_per_line != width * 4) {
++        XDestroyImage(image);
++        return 0;
++    }
++    linux_raster_menu((uint8_t *)pixels, width, height, state);
++    uint8_t *rgba = (uint8_t *)pixels;
++    for (size_t i = 0; i < (size_t)width * height; ++i) {
++        uint8_t *p = rgba + i * 4;
++        pixels[i] = p[3] ? ((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]) : 0x17171e;
++    }
++    if (resized || !menu.base) {
++        if (menu.base) XFreePixmap(menu.display, menu.base);
++        if (menu.frame) XFreePixmap(menu.display, menu.frame);
++        menu.base = XCreatePixmap(menu.display, menu.panel, width, height, menu.depth);
++        menu.frame = XCreatePixmap(menu.display, menu.panel, width, height, menu.depth);
++        XSetWindowBackgroundPixmap(menu.display, menu.panel, menu.frame);
++    }
++    XPutImage(menu.display, menu.base, menu.gc, image, 0, 0, 0, 0, width, height);
++    XDestroyImage(image);
++    return 1;
++}
++
++void linux_x11_menu_draw(SDL_Window *window, int state) {
++    if (state < 0) {
++        if (atomic_exchange(&active, 0)) {
++            XUnmapWindow(menu.display, menu.panel);
++            XFlush(menu.display);
++        }
++        return;
++    }
++    if (!menu.panel && !open_panel(window)) return;
++    int window_width, window_height;
++    SDL_GetWindowSize(window, &window_width, &window_height);
++    float panel[4];
++    ov_menu_rect(window_width, window_height, panel);
++    int x = (int)panel[0], y = (int)panel[1], width = (int)panel[2], height = (int)panel[3];
++    int resized = width != menu.width || height != menu.height;
++    int selected = state & MENU_ROW_MASK;
++    int revision = state & ~MENU_ROW_MASK;
++    if (resized || revision != menu.revision) {
++        if (!update_base(state, width, height, resized)) {
++            linux_x11_menu_draw(window, -1);
++            return;
++        }
++        menu.revision = revision;
++        menu.selected = -1;
++    }
++    if (resized || x != menu.x || y != menu.y) {
++        XMoveResizeWindow(menu.display, menu.panel, x, y, width, height);
++        menu.x = x; menu.y = y; menu.width = width; menu.height = height;
++    }
++    if (menu.selected != selected) {
++        int tab = linux_menu_tab(selected);
++        int line = tab == TAB_ABOUT ? 6 : selected - linux_menu_start(tab) + 1;
++        float row = (float)height / MENU_PANEL_ROWS;
++        XCopyArea(menu.display, menu.base, menu.frame, menu.gc, 0, 0, width, height, 0, 0);
++        XSetForeground(menu.display, menu.gc, 0xb774a4);
++        XDrawRectangle(menu.display, menu.frame, menu.gc, (int)(width * 0.04f), (int)(row * (line + 0.08f)),
++                       (unsigned)(width * 0.92f), (unsigned)(row * 0.84f));
++        XClearWindow(menu.display, menu.panel);
++        menu.selected = selected;
++    }
++    if (!atomic_exchange(&active, 1)) XMapRaised(menu.display, menu.panel);
++    XFlush(menu.display);
++}
 diff --git a/nxnative/dm/linux/window_sdl.h b/nxnative/dm/linux/window_sdl.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..92c141c11ba709a873eab521de19253e53cfd1bc
+index 0000000000000000000000000000000000000000..da0963aec3dd95c290227bd2a6472dffb7f8905e
 --- /dev/null
 +++ b/nxnative/dm/linux/window_sdl.h
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,74 @@
 +#pragma once
 +
 +#include <vulkan/vulkan_core.h>
@@ -1851,6 +1980,10 @@ index 0000000000000000000000000000000000000000..92c141c11ba709a873eab521de19253e
 +    int nearest, muted, labeled, invert_y, aniso;
 +} linux_menu_settings;
 +void linux_menu_read(linux_menu_settings *settings);
++struct SDL_Window;
++void linux_x11_menu_draw(struct SDL_Window *window, int state);
++int linux_menu_uses_x11(void);
++void linux_raster_menu(uint8_t *pixels, int width, int height, int state);
 +int linux_output_aspect(void);
 +
 +int linux_aniso_override(void);
