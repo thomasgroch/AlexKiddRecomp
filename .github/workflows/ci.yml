@@ -20,8 +20,8 @@ jobs:
   manifest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
           cache: pip
@@ -35,8 +35,8 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           repository: shirai91/nx2android
           ref: ${{ env.NX2ANDROID_REF }}
@@ -45,11 +45,11 @@ jobs:
       - name: Aplicar patch Hide/Show
         working-directory: nx2android
         run: git apply ../patches/hide.patch
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4.0.4
         with:
           packages: 'ndk;27.2.12479018 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         id: android-host
         with:
           path: ${{ runner.temp }}/host/libdmhost.so
@@ -91,7 +91,7 @@ jobs:
             --asset licenses/vulkan-headers.txt=nxnative/dm/third_party/vulkan-headers/LICENSE.md
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           cp ../recomplauncher.json ../dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: android-arm64
           path: dist/
@@ -104,8 +104,8 @@ jobs:
       CC: ccache clang
       CCACHE_MAXSIZE: 100M
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           repository: shirai91/nx2android
           ref: ${{ env.NX2ANDROID_REF }}
@@ -116,7 +116,7 @@ jobs:
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ccache
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
           key: linux-arm64-headless-ccache-v1-${{ hashFiles('patches/linux-arm64-*.patch', 'profiles/**', 'tools/build-linux-host.py', 'packaging/linux-qemu/**') }}-${{ github.sha }}
@@ -138,7 +138,7 @@ jobs:
           cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/linux-arm64-headless/LICENSE-libvpx
           cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/linux-arm64-headless/LICENSE-stb-vorbis
           tar -czf dist/alex-kidd-linux-arm64-headless.tar.gz -C dist linux-arm64-headless
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-arm64-headless
           path: dist/alex-kidd-linux-arm64-headless.tar.gz
@@ -151,8 +151,8 @@ jobs:
       CC: ccache clang
       CCACHE_MAXSIZE: 100M
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           repository: shirai91/nx2android
           ref: ${{ env.NX2ANDROID_REF }}
@@ -163,7 +163,7 @@ jobs:
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ccache
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
           key: linux-arm64-desktop-ccache-v1-${{ hashFiles('patches/linux-arm64-*.patch', 'profiles/**', 'tools/build-linux-host.py', 'packaging/linux-qemu/**') }}-${{ github.sha }}
@@ -190,7 +190,7 @@ jobs:
           cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/linux-arm64-desktop/LICENSE-libvpx
           cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/linux-arm64-desktop/LICENSE-stb-vorbis
           tar -czf dist/alex-kidd-linux-arm64-desktop.tar.gz -C dist linux-arm64-desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-arm64-desktop
           path: dist/alex-kidd-linux-arm64-desktop.tar.gz
@@ -201,15 +201,15 @@ jobs:
     runs-on: ubuntu-24.04
     needs: linux-arm64-desktop
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: linux-arm64-desktop
           path: arm-artifact
       - name: Set dependency cache refresh interval
         id: cache-week
         run: date -u '+week=%G-%V' >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         id: qemu-stage
         with:
           path: ${{ runner.temp }}/linux-stage
@@ -231,7 +231,7 @@ jobs:
       - name: Build AppImage and portable tarball
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends desktop-file-utils squashfs-tools
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils squashfs-tools
           tools/package-linux-qemu.sh "$RUNNER_TEMP/linux-stage" "$RUNNER_TEMP/arm/linux-arm64-desktop" "$(cat packaging/linux-qemu/VERSION)" dist
       - name: Smoke test the packed ARM runtime
         run: |
@@ -239,7 +239,7 @@ jobs:
           tar -xJf dist/*-Linux-x86_64.tar.xz -C "$RUNNER_TEMP/packed"
           cd "$RUNNER_TEMP/packed"
           runtime/tools/usr/bin/qemu-aarch64-static -L runtime/sysroot ./dmhost-graphics --check-controller
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-x86-64-qemu
           path: |
@@ -251,8 +251,8 @@ jobs:
   macos-arm64:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           repository: shirai91/nx2android
           ref: ${{ env.NX2ANDROID_REF }}
@@ -263,7 +263,7 @@ jobs:
         run: |
           version=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         id: macos-host
         with:
           path: nx2android/nxnative/dm/host/dmhost
@@ -286,7 +286,7 @@ jobs:
           cp nx2android/nxnative/dm/third_party/libvpx/LICENSE dist/macos-arm64-host/LICENSE-libvpx
           cp nx2android/nxnative/dm/third_party/stb_vorbis/LICENSE dist/macos-arm64-host/LICENSE-stb-vorbis
           tar -czf dist/AlexKiddRecomp-macos-arm64-host.tar.gz -C dist macos-arm64-host
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: macos-arm64-host
           path: dist/AlexKiddRecomp-macos-arm64-host.tar.gz
@@ -296,7 +296,7 @@ jobs:
   linux-x86-64-package-contract:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Test archive and save preservation with a synthetic ELF
         run: python3 tools/test-linux-x86-64-package.py
 
@@ -307,10 +307,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: android-arm64
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3.1.0
         with:
           draft: true
           fail_on_unmatched_files: true
