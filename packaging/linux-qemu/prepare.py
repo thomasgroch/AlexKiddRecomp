@@ -189,6 +189,13 @@ def build(output, modules):
 def select(data, path):
     if path.parent == data / "prepared":
         path = path.relative_to(data)
+    # A folder outside prepared/ is played where it is. recomplauncher.json looks for this one, so
+    # RecompLauncher doesn't offer to delete the player's folder.
+    reads_folder = data / "reads-folder"
+    if path.is_absolute():
+        reads_folder.mkdir(exist_ok=True)
+    elif reads_folder.is_dir():
+        reads_folder.rmdir()
     pending = data / "prepared.path.partial"
     pending.write_bytes(os.fsencode(path) + b"\0")
     pending.replace(data / "prepared.path")

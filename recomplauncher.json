@@ -60,6 +60,7 @@
   ],
   "folders": {
     "game": [
+      {"path": "{data}/reads-folder", "if": "{data}/reads-folder"},
       {"path": "{data}", "if": "{data}/prepared.path"}
     ],
     "logs": [
